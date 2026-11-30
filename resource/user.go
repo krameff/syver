@@ -66,7 +66,7 @@ func (u *User) GetUsername() string {
 }
 
 func (u *User) Validate(ctx context.Context, sys *system.System) []TestResult {
-	ctx = withID(ctx, u.ID())
+	ctx = ctxOrBackground(ctx)
 	skip := u.Skip
 	sysuser := sys.NewUser(ctx, u.GetUsername(), sys, util.Config{})
 
@@ -145,7 +145,7 @@ func NewUser(sysUser system.User, config util.Config) (*User, error) {
 // derive on its own -- Go generics have no way to pick "NewUser" off
 // *system.System from a type parameter alone.
 func (u *User) fromSystem(sys *system.System, key string, config util.Config) (system.User, error) {
-	ctx := context.WithValue(context.Background(), idKey{}, key)
+	ctx := context.Background()
 	sysRes := sys.NewUser(ctx, key, sys, config)
 	n, err := NewUser(sysRes, config)
 	if err != nil {

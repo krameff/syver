@@ -115,7 +115,7 @@ func (b *PkgBaseline) properties() []string {
 func consistOfNone() map[string]any { return map[string]any{"consist-of": []any{}} }
 
 func (b *PkgBaseline) Validate(ctx context.Context, sys *system.System) []TestResult {
-	ctx = withID(ctx, b.ID())
+	ctx = ctxOrBackground(ctx)
 	props := b.properties()
 	if b.Skip {
 		results := make([]TestResult, 0, len(props))
@@ -446,7 +446,7 @@ func (b *PkgBaseline) fromSystem(sys *system.System, key string, config util.Con
 			key, strings.Join(system.SupportedPackageManagers(), ", "))
 	}
 
-	ctx := context.WithValue(context.Background(), idKey{}, key)
+	ctx := context.Background()
 	inv, err := sys.PackageInventory(ctx)
 	if err != nil {
 		return nil, err

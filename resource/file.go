@@ -79,7 +79,7 @@ func (f *File) GetPath() string {
 }
 
 func (f *File) Validate(ctx context.Context, sys *system.System) []TestResult {
-	ctx = withID(ctx, f.ID())
+	ctx = ctxOrBackground(ctx)
 	skip := f.Skip
 	sysFile := sys.NewFile(ctx, f.GetPath(), sys, util.Config{})
 
@@ -240,7 +240,7 @@ func NewFile(sysFile system.File, config util.Config) (*File, error) {
 // derive on its own -- Go generics have no way to pick "NewFile" off
 // *system.System from a type parameter alone.
 func (f *File) fromSystem(sys *system.System, key string, config util.Config) (system.File, error) {
-	ctx := context.WithValue(context.Background(), idKey{}, key)
+	ctx := context.Background()
 	sysRes := sys.NewFile(ctx, key, sys, config)
 	n, err := NewFile(sysRes, config)
 	if err != nil {

@@ -64,7 +64,7 @@ func (k *KernelParam) GetName() string {
 }
 
 func (k *KernelParam) Validate(ctx context.Context, sys *system.System) []TestResult {
-	ctx = withID(ctx, k.ID())
+	ctx = ctxOrBackground(ctx)
 	skip := k.Skip
 	sysKernelParam := sys.NewKernelParam(ctx, k.GetName(), sys, util.Config{})
 
@@ -90,7 +90,7 @@ func NewKernelParam(sysKernelParam system.KernelParam, config util.Config) (*Ker
 // derive on its own -- Go generics have no way to pick "NewKernelParam" off
 // *system.System from a type parameter alone.
 func (a *KernelParam) fromSystem(sys *system.System, key string, config util.Config) (system.KernelParam, error) {
-	ctx := context.WithValue(context.Background(), idKey{}, key)
+	ctx := context.Background()
 	sysRes := sys.NewKernelParam(ctx, key, sys, config)
 	n, err := NewKernelParam(sysRes, config)
 	if err != nil {

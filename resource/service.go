@@ -76,7 +76,7 @@ func (s *Service) GetName() string {
 }
 
 func (s *Service) Validate(ctx context.Context, sys *system.System) []TestResult {
-	ctx = withID(ctx, s.ID())
+	ctx = ctxOrBackground(ctx)
 	skip := s.Skip
 	sysservice := sys.NewService(ctx, s.GetName(), sys, util.Config{})
 
@@ -174,7 +174,7 @@ func NewService(sysService system.Service, config util.Config) (*Service, error)
 // derive on its own -- Go generics have no way to pick "NewService" off
 // *system.System from a type parameter alone.
 func (s *Service) fromSystem(sys *system.System, key string, config util.Config) (system.Service, error) {
-	ctx := context.WithValue(context.Background(), idKey{}, key)
+	ctx := context.Background()
 	sysRes := sys.NewService(ctx, key, sys, config)
 	n, err := NewService(sysRes, config)
 	if err != nil {
