@@ -127,11 +127,18 @@ func TestDNSTruncatedTCPFailureIsError(t *testing.T) {
 	}
 }
 
-// When UDP answers at once, the TCP retry still gets what is left of the
+// When UDP answers quickly, the TCP retry still gets what is left of the
 // timeout, not a fresh one: its timeout is below the client's.
+//
+// The UDP answer waits udpDelay first. Without it a loopback answer can take
+// less than one tick of the Windows monotonic clock, time.Since reads 0, and
+// the remaining budget equals the whole timeout, so the strict bound below
+// failed on windows-latest. 50ms is still fast, and always measurable.
 func TestDNSTCPRetryGetsRemainingBudgetWhenUDPIsFast(t *testing.T) {
 	pc, ln := listenUDPAndTCP(t)
+	const udpDelay = 50 * time.Millisecond
 	serveDNS(t, &dns.Server{PacketConn: pc, Handler: dns.HandlerFunc(func(w dns.ResponseWriter, req *dns.Msg) {
+		time.Sleep(udpDelay)
 		_ = w.WriteMsg(truncatedAnswer(req))
 	})})
 	serveDNS(t, &dns.Server{Listener: ln, Handler: dns.HandlerFunc(func(w dns.ResponseWriter, req *dns.Msg) {
