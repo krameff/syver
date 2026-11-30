@@ -1329,6 +1329,6 @@ properties:
     type: object
     description: |
       Validates the state of a user"
-      NOTE: This check is inspecting the contents of local passwd file /etc/passwd, this does not validate remote users (e.g. LDAP).
+      NOTE: On Linux and the BSDs, an account that is not in /etc/passwd is looked up with getent, so directory accounts (e.g. LDAP, SSSD) are checked too.
     additionalProperties:
       $ref: "#/definitions/userTest"

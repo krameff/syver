@@ -397,7 +397,13 @@ The end-point will return the test results in the format requested and an http s
 `serve` will look for a test suite in the same order as [validate](#validate)
 
 Sending a response is limited to 30 seconds once the checks have finished; the
-checks themselves are not time-limited.
+checks themselves are not time-limited. A `user` check on an account that is
+not in `/etc/passwd`, or a `group` check on one that is not in `/etc/group`, asks
+the host's directory through `getent`. If the directory is not answering, each
+such lookup gives up after about 35 seconds (see
+[timeout values](gossfile.md#command)), and the response waits for it. A `user`
+check that also asserts `groups` makes up to three lookups in a row, so a slow
+directory can hold it for about 105 seconds.
 
 !!! warning "The endpoint is unauthenticated"
 
