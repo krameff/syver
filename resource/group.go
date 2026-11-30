@@ -62,7 +62,7 @@ func (g *Group) GetGroupname() string {
 }
 
 func (g *Group) Validate(ctx context.Context, sys *system.System) []TestResult {
-	ctx = withID(ctx, g.ID())
+	ctx = ctxOrBackground(ctx)
 	skip := g.Skip
 	sysgroup := sys.NewGroup(ctx, g.GetGroupname(), sys, util.Config{})
 
@@ -108,7 +108,7 @@ func NewGroup(sysGroup system.Group, config util.Config) (*Group, error) {
 // derive on its own -- Go generics have no way to pick "NewGroup" off
 // *system.System from a type parameter alone.
 func (g *Group) fromSystem(sys *system.System, key string, config util.Config) (system.Group, error) {
-	ctx := context.WithValue(context.Background(), idKey{}, key)
+	ctx := context.Background()
 	sysRes := sys.NewGroup(ctx, key, sys, config)
 	n, err := NewGroup(sysRes, config)
 	if err != nil {

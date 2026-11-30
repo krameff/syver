@@ -70,7 +70,7 @@ func (r *Registry) GetName() string {
 }
 
 func (r *Registry) Validate(ctx context.Context, sys *system.System) []TestResult {
-	ctx = withID(ctx, r.ID())
+	ctx = ctxOrBackground(ctx)
 	skip := r.Skip
 	sysRegistry := sys.NewRegistry(ctx, r.GetName(), sys, util.Config{})
 	// An unusable view is carried by the system object and surfaces from the
@@ -133,7 +133,7 @@ func NewRegistry(sysRegistry system.Registry, config util.Config) (*Registry, er
 // derive on its own -- Go generics have no way to pick "NewRegistry" off
 // *system.System from a type parameter alone.
 func (r *Registry) fromSystem(sys *system.System, key string, config util.Config) (system.Registry, error) {
-	ctx := context.WithValue(context.Background(), idKey{}, key)
+	ctx := context.Background()
 	sysRes := sys.NewRegistry(ctx, key, sys, config)
 	n, err := NewRegistry(sysRes, config)
 	if err != nil {

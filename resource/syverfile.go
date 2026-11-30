@@ -89,7 +89,7 @@ func NewSyverfile(sysSyverfile system.Syverfile, config util.Config) (*Syverfile
 // the receiver in place. See the fromSystem comment on any other type
 // (e.g. port.go) for why this can't be derived generically.
 func (g *Syverfile) fromSystem(sys *system.System, key string, config util.Config) (system.Syverfile, error) {
-	ctx := context.WithValue(context.Background(), idKey{}, key)
+	ctx := context.Background()
 	sysRes := sys.NewSyverfile(ctx, key, sys, config)
 	n, err := NewSyverfile(sysRes, config)
 	if err != nil {

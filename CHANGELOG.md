@@ -1,5 +1,30 @@
 # Changelog
 
+## 0.23.0 based on krameff/goss v0.6.0 - fixes
+
+- `addr`, `dns` and `service` fixes
+  - An `addr` check whose `local-address` is not an IP address, such as
+    `yes` or a mistyped address, now fails with an error naming the value.
+    So does an IP address this host cannot dial from: one not assigned to
+    any of its interfaces (including one a host binds without listing it,
+    such as through a Linux AnyIP route), a zone that names no interface, or
+    an address of the other IP family to the target. Before, the first dialled from any
+    address and the second read as not reachable, so either could pass.
+    `true` and `false` keep dialling from any address, as they always have,
+    and log a warning. Link-local IPv6 addresses with a zone, such as
+    `fe80::1%eth0`, are now accepted and dial from that zone
+  - A `dns` check with `server` asks again over TCP when the answer is too
+    large for UDP, so a large record no longer reads as not resolvable.
+    When one of the `A` and `AAAA` queries fails and the other has no
+    answer, the check reports the error instead of not resolvable.
+    Timeouts and errors reaching the server now name the record type, the
+    name and the server
+  - `service` checks, `syver add service` and `syver autoadd` on hosts
+    without a `service` command (minimal containers, OpenRC without the
+    compatibility wrapper) now ask the init script directly. On macOS,
+    which has no init scripts, a service now reports not running instead
+    of an error
+
 ## 0.22.0 based on krameff/goss v0.6.0 - FIPS 140-3 mode reporting, IPv4 listeners and regex warnings
 
 - FIPS 140-3 mode reporting and fixes

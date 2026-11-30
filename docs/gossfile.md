@@ -306,8 +306,21 @@ addr:
     # defaults to hash key
     address: "tcp://ip-address-or-domain-name:80"
     timeout: 500
-    local-address: 127.0.0.1
+    local-address: 127.0.0.1 # an IP address to dial from
 ```
+
+`local-address` is the local IP address the check dials from, and may be a
+link-local IPv6 address with a zone, such as `fe80::1%eth0`. Without it, the
+check dials from any local address. A value that is not an IP address fails the
+test with an error naming the value. So does an address this host cannot dial
+from: one not assigned to any of its interfaces, a zone that names no
+interface, a link-local IPv6 address without a zone, a zone on any other
+address, or an address of the other IP family to the one dialled. Only an
+address listed on one of the host's interfaces, or inside a loopback range it
+lists (such as `127.0.0.1/8`), counts: a host set up to bind addresses it does
+not list (Linux AnyIP routes, `ip_nonlocal_bind`) gets an error for such a
+`local-address`. `true` and `false` are not addresses either: they dial from
+any local address, as they always have, and log a warning.
 
 ### command
 
@@ -415,7 +428,14 @@ successful response with no records of the requested type, reports
 answered is reported as an error on the test after the retries, rather than as
 `resolvable: false`: a timeout, an unreachable resolver, or a server failure
 such as SERVFAIL or REFUSED, whose error names the response code. This is the
-same with or without `server`.
+same with or without `server`. An error names the record type, the name and
+the server (or "the system resolver" for a timeout without `server`). With
+`server` and no record type, a failed `A` or `AAAA` query is reported as an
+error when the other one returns no address.
+
+With `server`, an answer too large for UDP (the server sets the truncated flag)
+is asked again over TCP within the same `timeout`, so a large record such as a
+long `TXT` is not reported as `resolvable: false`.
 
 It is possible to validate the following types of DNS records, but requires the ```server``` attribute be set:
 

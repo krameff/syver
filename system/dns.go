@@ -139,6 +139,21 @@ func (d *DefDNS) Exists() (bool, error) {
 // tests can stand in for the system resolver.
 var lookupHost = net.LookupHost
 
+// queryDNS runs one lookup for DNSlookup. A variable so tests can make it hang.
+var queryDNS = dnsQuery
+
+// describeQuery names a lookup for an error message: its record type, name and
+// server.
+func describeQuery(host, server, qtype string) string {
+	if qtype == "" {
+		qtype = "A/AAAA"
+	}
+	if server == "" {
+		server = "the system resolver"
+	}
+	return fmt.Sprintf("DNS query %s %s to %s", qtype, dns.Fqdn(host), server)
+}
+
 func DNSlookup(host string, server string, qtype string, timeout int) ([]string, error) {
 	type result struct {
 		addrs []string
@@ -150,7 +165,7 @@ func DNSlookup(host string, server string, qtype string, timeout int) ([]string,
 	c := make(chan result, 1)
 	timeoutD := time.Duration(timeout) * time.Millisecond
 	// Read once here, not in the goroutine, which may outlive this call.
-	resolve := lookupHost
+	resolve, query := lookupHost, queryDNS
 
 	go func() {
 		// This goroutine has no caller above it to recover a panic, so a
@@ -162,7 +177,7 @@ func DNSlookup(host string, server string, qtype string, timeout int) ([]string,
 				c <- result{err: fmt.Errorf("DNS lookup of %s failed: panic: %v", host, rec)}
 			}
 		}()
-		addrs, err := dnsQuery(resolve, host, server, qtype, timeoutD)
+		addrs, err := query(resolve, host, server, qtype, timeoutD)
 		c <- result{addrs, err}
 	}()
 	select {
@@ -172,7 +187,7 @@ func DNSlookup(host string, server string, qtype string, timeout int) ([]string,
 		}
 		return r.addrs, nil
 	case <-time.After(timeoutD):
-		return nil, fmt.Errorf("DNS lookup timed out (%s)", timeoutD)
+		return nil, fmt.Errorf("%s timed out (%s)", describeQuery(host, server, qtype), timeoutD)
 	}
 }
 
@@ -212,12 +227,18 @@ func dnsQuery(resolve func(string) ([]string, error), host string, server string
 func LookupHost(host string, server string, c *dns.Client, m *dns.Msg) (addrs []string, err error) {
 	a, errA := LookupA(host, server, c, m)
 	aaaa, errAAAA := LookupAAAA(host, server, c, m)
-	// Either family answering is enough. Only when both queries failed was
-	// the server never heard from, and that is an error, not "no addresses".
-	if errA != nil && errAAAA != nil {
-		return nil, errA
-	}
 	addrs = append(a, aaaa...)
+	// Either family answering with an address is enough. With no address at
+	// all, a query that failed means the question was not answered, which is
+	// an error, not "no addresses".
+	if len(addrs) == 0 {
+		if errA != nil {
+			return nil, errA
+		}
+		if errAAAA != nil {
+			return nil, errAAAA
+		}
+	}
 
 	return
 }
@@ -244,10 +265,34 @@ func LookupA(host string, server string, c *dns.Client, m *dns.Msg) (addrs []str
 // means not found. Any other code (SERVFAIL, REFUSED, NOTIMP, FORMERR, ...)
 // means the server did not answer the question, which is an error rather than
 // "not resolvable", matching how the system resolver path reports it.
+//
+// An answer with the TC bit set did not fit in a UDP message, so the question
+// is asked again over TCP, in what is left of c.Timeout. A TCP failure is an
+// error: the truncated answer is incomplete, not "not found".
+//
+// A transport error (refused, timed out, unreachable) is wrapped with the
+// query's type, name and server; errors.As still reaches the cause.
 func exchange(c *dns.Client, m *dns.Msg, server string) (*dns.Msg, error) {
-	r, _, err := c.Exchange(m, parseServerString(server))
+	addr := parseServerString(server)
+	start := time.Now()
+	r, _, err := c.Exchange(m, addr)
 	if err != nil {
-		return nil, err
+		return nil, transportError(m, server, err)
+	}
+	if r.Truncated && c.Net != "tcp" {
+		timeout := c.Timeout
+		if c.Timeout > 0 {
+			timeout = c.Timeout - time.Since(start)
+			if timeout <= 0 {
+				return nil, fmt.Errorf("%s timed out (%s) before retrying a truncated answer over TCP",
+					describeExchange(m, server), c.Timeout)
+			}
+		}
+		tcp := newTCPClient(timeout)
+		r, _, err = tcp.Exchange(m, addr)
+		if err != nil {
+			return nil, transportError(m, server, fmt.Errorf("retrying a truncated answer over TCP: %w", err))
+		}
 	}
 	if r.Rcode != dns.RcodeSuccess && r.Rcode != dns.RcodeNameError {
 		var q string
@@ -257,6 +302,25 @@ func exchange(c *dns.Client, m *dns.Msg, server string) (*dns.Msg, error) {
 		return nil, fmt.Errorf("DNS server %s answered %s%s", server, dns.RcodeToString[r.Rcode], q)
 	}
 	return r, nil
+}
+
+// newTCPClient builds the client that retries a truncated answer. A variable
+// so tests can see the timeout it is given.
+var newTCPClient = func(timeout time.Duration) *dns.Client {
+	return &dns.Client{Net: "tcp", Timeout: timeout}
+}
+
+// describeExchange names the question in m, as describeQuery does.
+func describeExchange(m *dns.Msg, server string) string {
+	if len(m.Question) == 0 {
+		return describeQuery("", server, "")
+	}
+	q := m.Question[0]
+	return describeQuery(q.Name, server, dns.TypeToString[q.Qtype])
+}
+
+func transportError(m *dns.Msg, server string, err error) error {
+	return fmt.Errorf("%s failed: %w", describeExchange(m, server), err)
 }
 
 // parseServerString - Check if the DNS Server in server config has a port, if not ensure 53 is prefixed.
