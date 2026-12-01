@@ -182,10 +182,9 @@ func ValidateConfig(ctx context.Context, c *util.Config, syverConfig *SyverConfi
 		ofh = c.OutputWriter
 	}
 
-	sleep := c.Sleep
 	retryTimeout := c.RetryTimeout
 	i := 1
-	startTime := time.Now()
+	startTime := retryNow()
 	for {
 		out, err := runValidation(ctx, sys, *syverConfig, c.DisabledResourceTypes, c.MaxConcurrent)
 		if err != nil {
@@ -195,23 +194,60 @@ func ValidateConfig(ctx context.Context, c *util.Config, syverConfig *SyverConfi
 		if retryTimeout == 0 || exitCode == 0 {
 			return exitCode, nil
 		}
-		elapsed := time.Since(startTime)
-		if elapsed+sleep > retryTimeout {
+		elapsed := retryNow().Sub(startTime)
+		sleep, retry := nextRetrySleepFn(elapsed, c.Sleep, retryTimeout)
+		if !retry {
 			return 3, fmt.Errorf("timeout of %s reached before tests entered a passing state", retryTimeout)
 		}
-		color.Red("Retrying in %s (elapsed/timeout time: %.3fs/%s)\n\n\n", sleep, elapsed.Seconds(), retryTimeout)
+		color.Red("%s\n\n\n", retryLine(sleep, elapsed, retryTimeout))
 		sys = system.New(c.PackageManager)
-		// An interruptible sleep: `validate -r 60s` used to die instantly on
-		// Ctrl-C via the default signal disposition, which main's handler now
-		// suppresses. Without this select it would sit out the full retry
-		// interval before noticing.
-		select {
-		case <-time.After(sleep):
-		case <-ctx.Done():
-			return 3, ctx.Err()
+		if err := retrySleep(ctx, sleep); err != nil {
+			return 3, err
 		}
 		i++
 		fmt.Printf("Attempt #%d:\n", i)
+	}
+}
+
+// nextRetrySleep decides, after a failed attempt, whether validate -r tries
+// again and how long it sleeps first. --retry-timeout is a deadline measured
+// from the start of the first attempt: while time is left, sleep --sleep or
+// only what is left, whichever is shorter, so the last attempt starts at the
+// deadline; once the deadline has passed, stop.
+func nextRetrySleep(elapsed, sleep, timeout time.Duration) (time.Duration, bool) {
+	remaining := timeout - elapsed
+	if remaining <= 0 {
+		return 0, false
+	}
+	return min(sleep, remaining), true
+}
+
+// retryLine is the line printed before a retry. A shortened sleep is
+// rounded to the millisecond for display; the loop sleeps the exact value.
+func retryLine(sleep, elapsed, timeout time.Duration) string {
+	return fmt.Sprintf("Retrying in %s (elapsed/timeout time: %.3fs/%s)", sleep.Round(time.Millisecond), elapsed.Seconds(), timeout)
+}
+
+// The retry loop's decision, clock and sleep. Variables so a test can drive
+// the loop without a wall clock.
+var (
+	nextRetrySleepFn = nextRetrySleep
+	retryNow         = time.Now
+	retrySleep       = sleepOrDone
+)
+
+// sleepOrDone sleeps for d, or returns ctx's error as soon as ctx ends.
+// `validate -r 60s` used to die instantly on Ctrl-C via the default signal
+// disposition, which main's handler now suppresses; without this it would sit
+// out the full retry interval before noticing.
+func sleepOrDone(ctx context.Context, d time.Duration) error {
+	t := time.NewTimer(d)
+	defer t.Stop()
+	select {
+	case <-t.C:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
 	}
 }
 

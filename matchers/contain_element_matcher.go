@@ -1,8 +1,6 @@
 package matchers
 
 import (
-	"encoding/json"
-
 	"github.com/onsi/gomega/matchers"
 )
 
@@ -37,5 +35,5 @@ func (m *ContainElementMatcher) NegatedFailureResult(actual interface{}) Matcher
 func (m *ContainElementMatcher) MarshalJSON() ([]byte, error) {
 	j := make(map[string]interface{})
 	j["contain-element"] = m.Element
-	return json.Marshal(j)
+	return marshalFinite(j)
 }

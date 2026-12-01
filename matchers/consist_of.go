@@ -1,8 +1,6 @@
 package matchers
 
 import (
-	"encoding/json"
-
 	"github.com/onsi/gomega/matchers"
 	"github.com/samber/lo"
 )
@@ -48,5 +46,5 @@ func (m *ConsistOfMatcher) NegatedFailureResult(actual interface{}) MatcherResul
 func (m *ConsistOfMatcher) MarshalJSON() ([]byte, error) {
 	j := make(map[string]interface{})
 	j["consist-of"] = m.Elements
-	return json.Marshal(j)
+	return marshalFinite(j)
 }

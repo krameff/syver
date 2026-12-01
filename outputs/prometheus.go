@@ -35,6 +35,9 @@ var (
 	runDurationSyver   *prometheus.CounterVec
 )
 
+// promNow is the clock the run duration is read from; a test replaces it.
+var promNow = time.Now
+
 // Prometheus renders metrics in prometheus.io text-format https://prometheus.io/docs/instrumenting/exposition_formats/#text-based-format
 type Prometheus struct{}
 
@@ -86,10 +89,17 @@ func (r Prometheus) Output(w io.Writer, results <-chan []resource.TestResult,
 		}
 	}
 
+	// Read the clock once, so goss_ and syver_ carry the same value. With no
+	// result there is no start time, and the run adds 0 rather than the time
+	// since year 1.
+	var runMillis float64
+	if !startTime.IsZero() {
+		runMillis = float64(promNow().Sub(startTime).Milliseconds())
+	}
 	runOutcomes.WithLabelValues(overallOutcome).Inc()
-	runDuration.WithLabelValues(overallOutcome).Add(float64(time.Since(startTime).Milliseconds()))
+	runDuration.WithLabelValues(overallOutcome).Add(runMillis)
 	runOutcomesSyver.WithLabelValues(overallOutcome).Inc()
-	runDurationSyver.WithLabelValues(overallOutcome).Add(float64(time.Since(startTime).Milliseconds()))
+	runDurationSyver.WithLabelValues(overallOutcome).Add(runMillis)
 
 	metricsFamilies, err := registry.Gather()
 	if err != nil {

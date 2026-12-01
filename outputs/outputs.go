@@ -13,6 +13,7 @@ import (
 	"unicode"
 
 	"github.com/fatih/color"
+	"github.com/krameff/syver/matchers"
 	"github.com/krameff/syver/resource"
 	"github.com/krameff/syver/util"
 )
@@ -159,6 +160,13 @@ func prettyPrint(i interface{}, indent bool) string {
 	encoder.SetEscapeHTML(false)
 	var b []byte
 	err := encoder.Encode(i)
+	if err != nil {
+		// NaN or an infinity (a YAML .nan or .inf), or a map key JSON
+		// cannot name: write the same text json output uses ("+Inf",
+		// "NaN") rather than the encoder's error.
+		buffer.Reset()
+		err = encoder.Encode(matchers.JSONSafe(i))
+	}
 	if err == nil {
 		b = buffer.Bytes()
 	} else {

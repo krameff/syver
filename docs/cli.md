@@ -597,12 +597,20 @@ as in `syver validate -L DEBUG`.
 :   Force color or disable color
 
 `--retry-timeout <timeout>`, `-r <timeout>`
-:   Retry on failure so long as elapsed + sleep time is less than this
+:   Retry on failure for up to this long after the first attempt starts.
+    After each failed attempt, syver sleeps for `--sleep`, or only for the
+    time left when that is shorter, and it never starts an attempt after
+    the deadline, so a retry can start at the deadline itself. With checks
+    that finish quickly, `-r 3s` with the default `--sleep 1s` tries at
+    about 0, 1, 2 and 3 seconds, and `-r 3s -s 5s` at about 0 and 3
+    seconds. Slower checks push each attempt later, so fewer fit. A run
+    that is still failing exits 3.
 
     *default: `0`*
 
 `--sleep <duration>`, `-s <duration>`
-:   Time to sleep between retries
+:   Time to sleep between attempts. The sleep before the last retry is
+    shortened so that it does not pass the `--retry-timeout` deadline
 
     *default: `1s`*
 
