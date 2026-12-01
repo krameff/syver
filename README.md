@@ -18,6 +18,9 @@ state you expect in YAML, run it, and get a result you can put in CI, an image b
 YAML-based alternative to serverspec, and the continuation of the krameff fork of goss: a single static Go binary
 for Linux, with alpha support for macOS and Windows.
 
+[Ansible-Lockdown](https://github.com/ansible-lockdown), the open-source CIS Benchmark and DISA STIG compliance
+project, uses Syver to run its audits.
+
 Syver checks that the machines and sandboxes running your AI tools are set up the way you think they are. It does
 not secure models, prompts or agent behaviour.
 
@@ -30,6 +33,16 @@ testing a Docker image and `dcsyver` checking a Docker Compose service.
 
 **[Read the documentation](https://syver.readthedocs.io/)** for the full spec reference, every command and flag,
 and platform notes.
+
+## Why Syver
+
+* **Signed releases.** Every release's checksum file is signed, with an RSA key alongside the Ed25519 one for hosts
+  in FIPS mode. See [signed releases](#signed-releases).
+* **A signed SBOM.** Each binary ships with a signed software bill of materials, so you can see what is inside it and
+  confirm it has not been changed.
+* **Tested against real benchmarks.** Before each release, every current Ansible-Lockdown Linux and Windows audit runs on
+  real hosts with both the new release and the previous one, and the results are compared check by check.
+* **Maintained.** Releases and fixes ship on their own schedule, from named maintainers at Krameff Solutions.
 
 ## What it checks
 
@@ -53,6 +66,9 @@ and platform notes.
 Say what you need checked, and Syver tells you whether it is true. It does not decide what is safe for you.
 
 ## Quick start
+
+For a walkthrough that generates a spec from a running service, validates it and serves it as a health check, see
+the [quick start guide](https://syver.readthedocs.io/en/latest/quickstart/).
 
 Install the release binary on Linux or macOS. The script checks the download against the release's checksum file:
 
@@ -196,9 +212,8 @@ Details: [FIPS 140-3 mode](docs/installation.md#fips-140-3-mode).
 ## Background
 
 Syver is a fork of [goss](https://github.com/goss-org/goss), the YAML-based server validation tool created by
-[@aelsabbahy](https://github.com/aelsabbahy), and has diverged from upstream. Syver releases are signed, ship a
-signed SBOM, and take fixes on their own schedule. The gossfile format stays compatible on purpose. Full credit goes
-to the goss authors for the foundation this builds on.
+[@aelsabbahy](https://github.com/aelsabbahy), and has diverged from upstream. The gossfile format stays compatible
+on purpose. Full credit goes to the goss authors for the foundation this builds on.
 
 Syver is licensed under Apache-2.0. See [LICENSE](LICENSE).
 
