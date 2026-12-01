@@ -24,6 +24,18 @@
     compatibility wrapper) now ask the init script directly. On macOS,
     which has no init scripts, a service now reports not running instead
     of an error
+- `user` and `group` checks find directory accounts
+  - `user` and `group` checks on Linux and the BSDs now find accounts
+    that only LDAP, SSSD or another directory service knows about. When
+    the local files do not have an account, Syver asks the host's own
+    lookup (`getent`). Before, the release binaries reported such accounts
+    as not existing, and `syver add user` wrote `exists: false`. Local
+    accounts give the same results as before. `exists: false` still
+    cannot tell a missing account from an unreachable directory, and an
+    account in `/etc/passwd` still takes its `groups` from `/etc/group`
+    only. A directory that does not answer fails the check with an error
+    after about 35 seconds for each lookup, and a `user` check with
+    `groups` makes up to three. macOS and Windows are unchanged
 
 ## 0.22.0 based on krameff/goss v0.6.0 - FIPS 140-3 mode reporting, IPv4 listeners and regex warnings
 

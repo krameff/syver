@@ -624,6 +624,14 @@ group:
     skip: false
 ```
 
+!!! note "Directory groups"
+    On Linux and the BSDs, a group that is not in `/etc/group` is looked up with the host's own `getent`, so groups
+    that only LDAP, SSSD or another directory service knows about are checked too, matched by name as for
+    [`user`](#user). If the directory answers with another form of the name, such as `admins@example.com` for
+    `admins`, the check fails with an error naming it: write the name the way the directory returns it.
+    `exists: false` cannot tell a group that does not exist from a directory that cannot be reached: `getent`
+    reports both the same way.
+
 ### http
 
 Validates HTTP response status code and content.
@@ -1237,9 +1245,26 @@ user:
     skip: false
 ```
 
-!!! note
-    This check is inspecting the contents of local passwd file `/etc/passwd`, this does not validate remote users
-    (e.g. LDAP).
+!!! note "Directory accounts (LDAP, SSSD, extrausers)"
+    On Linux and the BSDs, an account that is not in `/etc/passwd` is looked up with the host's own `getent`, so
+    accounts that only LDAP, SSSD or another directory service knows about are checked too. Its answer counts only
+    if the name it returns is the one checked (ignoring case), so `user: "0"` does not match root. If the directory
+    answers with another form of the name, for example a fully qualified `alice@example.com` for `alice`, the check
+    fails with an error naming it: write the name the way the directory returns it. Accounts in `/etc/passwd` are
+    read from it as before, and run no extra command.
+
+    For a directory account, `groups` comes from `id -G` and `getent group`, or from `/etc/group` when `id` or
+    `getent` is not installed. For an account in `/etc/passwd`, `groups` lists the groups in `/etc/group` only, so a
+    local account's directory group memberships are not seen. A gid that `getent group` has no group for is left out
+    of `groups`, and a directory that cannot be reached for that gid looks the same; a group it found but could not
+    report is an error.
+
+    `exists: false` cannot tell an account that does not exist from a directory that cannot be reached: `getent`
+    reports both the same way. A directory that does not answer at all fails the check with an error after about
+    35 seconds for each lookup (see [timeout values](#command)); a `user` check with `groups` makes up to three.
+    Without `getent` on the host, only `/etc/passwd` is read.
+
+    On macOS, `shell` and `groups` are read from `/etc/passwd` and `/etc/group` only.
 
 !!! note "Windows"
     `groups` lists the account's local groups and its primary group, without a domain prefix, and is the same
