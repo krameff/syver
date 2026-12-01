@@ -69,6 +69,9 @@ func (r Structured) Output(w io.Writer, results <-chan []resource.TestResult, ou
 			if endTime.IsZero() || testResult.EndTime.After(endTime) {
 				endTime = testResult.EndTime
 			}
+			// Nothing upstream sets TestResult.Successful for a check that
+			// ran, so it would read false on every result. Use json's rule.
+			testResult.Successful = testResult.Result != resource.FAIL
 			r := StructuredTestResult{
 				TestResult:         testResult,
 				SummaryLine:        humanizeResult(testResult, false, includeRaw),
@@ -99,6 +102,12 @@ func (r Structured) Output(w io.Writer, results <-chan []resource.TestResult, ou
 		return result
 	})
 	if err != nil {
+		// One result the encoder still refuses would blank the whole
+		// document. Replace just that result with a failed entry naming it.
+		replaceUnrenderable(result)
+		j, err = marshal(result)
+	}
+	if err != nil {
 		log.Printf("[ERROR] structured output: %v", err)
 		return 1
 	}
@@ -119,4 +128,38 @@ func (r Structured) Output(w io.Writer, results <-chan []resource.TestResult, ou
 
 	log.Printf("[DEBUG] OK SUMMARY: %s", result.SummaryLine)
 	return 0
+}
+
+// replaceUnrenderable gives every result the non-finite treatment, then
+// swaps each one json.Marshal still rejects for a failed entry carrying its
+// type, id, property and title, with the reason in Err, and recounts the
+// summary so it agrees with the entries.
+func replaceUnrenderable(out *StructuredOutput) {
+	for i, r := range out.Results {
+		r.TestResult = jsonSafeResult(r.TestResult)
+		out.Results[i] = r
+		_, err := json.Marshal(r)
+		if err == nil {
+			continue
+		}
+		tr := r.TestResult
+		log.Printf("[ERROR] structured output: cannot render result %s %s: %v", tr.ResourceType, tr.ResourceId, err)
+		if tr.Result != resource.FAIL {
+			out.Summary.Failed++
+		}
+		reason := resource.ValidateError(unrenderableReason(err))
+		out.Results[i] = StructuredTestResult{TestResult: resource.TestResult{
+			ResourceType: tr.ResourceType,
+			ResourceId:   tr.ResourceId,
+			Property:     tr.Property,
+			Title:        tr.Title,
+			Result:       resource.FAIL,
+			Successful:   false,
+			Err:          &reason,
+			StartTime:    tr.StartTime,
+			EndTime:      tr.EndTime,
+			Duration:     tr.Duration,
+		}}
+	}
+	out.SummaryLine = out.Summary.String()
 }

@@ -3,6 +3,7 @@ package matchers
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"reflect"
 
@@ -116,13 +117,25 @@ func toVersions(in any) ([]*semver.Version, bool) {
 func (m *BeSemverConstraintMatcher) MarshalJSON() ([]byte, error) {
 	j := make(map[string]any)
 	j["semver-constraint"] = m.Constraint
+	b, err := encodeNoHTMLEscape(j)
+	var unsupported *json.UnsupportedValueError
+	if errors.As(err, &unsupported) {
+		// A non-finite number where a constraint string belongs: render it
+		// as the same string json output uses, as the other matchers do.
+		b, err = encodeNoHTMLEscape(JSONSafe(j))
+	}
+	if err != nil {
+		return nil, err
+	}
+	return b, nil
+}
+
+func encodeNoHTMLEscape(v any) ([]byte, error) {
 	buffer := &bytes.Buffer{}
 	encoder := json.NewEncoder(buffer)
 	encoder.SetEscapeHTML(false)
-	err := encoder.Encode(j)
-	if err != nil {
-		return nil, nil
+	if err := encoder.Encode(v); err != nil {
+		return nil, err
 	}
-	b := buffer.Bytes()
-	return b, nil
+	return buffer.Bytes(), nil
 }

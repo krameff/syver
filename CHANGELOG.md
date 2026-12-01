@@ -36,6 +36,35 @@
     only. A directory that does not answer fails the check with an error
     after about 35 seconds for each lookup, and a `user` check with
     `groups` makes up to three. macOS and Windows are unchanged
+- `json` and `structured` output, `--retry-timeout` and the regex warning
+  - `--format json` and `structured` no longer drop a result whose expected
+    value is infinite or not a number (`.inf`, `.nan`) inside a matcher such
+    as `contain-element`, `consist-of` or `have-key`. Before, json left the
+    result out of its list and its count, and structured printed nothing at
+    all. Such values are now written as `"+Inf"`, `"-Inf"` or `"NaN"`. A
+    result that still cannot be written appears as a failed entry naming
+    the check and the reason
+  - A passing check whose expected or found value is a map with keys that
+    are not text, such as `{1: .inf}` or `{true: a}`, used to make `json`
+    and `structured` fail the run (exit 1) even though every check passed.
+    Such keys are now written as text (`"1"`, `"true"`), the check shows as
+    passing, and the run exits 0
+  - Failure messages in the text formats (`rspecish`, `documentation`,
+    `junit`, `nagios`, `tap`) and the `summary-line` fields of `json` and
+    `structured` now show `+Inf`, `-Inf` and `NaN` instead of an encoder
+    error such as `json: unsupported value: +Inf`
+  - `structured` now reports `"successful": true` for passing and skipped
+    results. It was false on every result
+  - `validate --retry-timeout` now keeps retrying until the timeout instead
+    of stopping up to one `--sleep` early. The sleep before the last retry
+    is shortened to the time left, so a retry can start at the timeout but
+    never after it: with checks that finish quickly, `-r 3s` tries at about
+    0, 1, 2 and 3 seconds. When `--sleep` is longer than `--retry-timeout`
+    there is now one retry, at the timeout
+  - The `goss_` and `syver_` `tests_run_duration_milliseconds` metrics in
+    `--format prometheus` now always carry the same value
+  - The warning for a pattern that reads like a regex with no closing `/`
+    now also covers a `matching` check with `as-reader: true`
 
 ## 0.22.0 based on krameff/goss v0.6.0 - FIPS 140-3 mode reporting, IPv4 listeners and regex warnings
 

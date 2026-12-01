@@ -42,6 +42,9 @@ func toValidateError(err error) *ValidateError {
 }
 
 type TestResult struct {
+	// Successful is false on every result Validate returns, whatever the
+	// outcome. The json and structured formats write it as Result != FAIL;
+	// a library caller should read Result instead.
 	Successful bool `json:"successful" yaml:"successful"`
 	Skipped    bool `json:"skipped" yaml:"skipped"`
 	// SkipReason says why a skipped result was skipped. Empty, and omitted

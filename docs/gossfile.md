@@ -1394,6 +1394,11 @@ Each pattern is checked against the attribute output, the type of patterns are:
     backslash must be doubled, `"!\\/[Ll]inux"`, because YAML reads `\/`
     there as `/`.
 
+    The check covers every pattern list read line by line, including a
+    `matching` check's `matches` list when the check sets `as-reader: true`,
+    and every `have-patterns` list. Without `as-reader`, a `matching` list
+    holds values compared as they are, so it never warns.
+
     A plain path such as `/etc/passwd` never warns. The warning changes no
     result and no exit code, `-L ERROR` hides it, and it is logged once per
     command, so a `render | validate` pipeline, as `dcsyver` runs, shows it
@@ -1995,7 +2000,11 @@ A skipped result in `--format json`, here the `mode` check of a file that does n
 }
 ```
 
-`result` is `2` for a skip, as before. To list every skipped result with its reason:
+`result` is `2` for a skip, as before. `successful` is `true` for a skipped result too, in
+`json` and `structured` alike, including a check skipped because a check it depends on
+failed, so a tool that maps individual results (to a compliance checklist, for example)
+should read `result` and `skipped` rather than `successful`. To list every skipped result
+with its reason:
 
 ```console
 syver validate --format json | jq -r '.results[] | select(.skipped) | "\(.["resource-id"]): \(.property): \(.["skip-reason"] // "no reason")"'

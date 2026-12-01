@@ -306,7 +306,7 @@ func newApp() *cli.Command {
 					&cli.DurationFlag{
 						Name:    "retry-timeout",
 						Aliases: []string{"r"},
-						Usage:   "Retry on failure so long as elapsed + sleep time is less than this",
+						Usage:   "Retry on failure for up to this long after the first attempt starts; the sleep before the last retry is shortened to fit",
 						Value:   0,
 						Sources: nonEmptyEnvVars("SYVER_RETRY_TIMEOUT", "GOSS_RETRY_TIMEOUT"),
 					},

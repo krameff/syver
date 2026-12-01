@@ -477,3 +477,49 @@ func TestPatternWarning_AdviceSurvivesSingleQuotedYAML(t *testing.T) {
 		assert.Equal(t, matchers.EscapeAsText(p), singleQuotedYAML(t, unBacktick(m[1])), "printed escape of %s", p)
 	}
 }
+
+// asReaderBroken is a pattern that reads like a regex with no closing "/".
+// Inverted, so the check passes on "foo bar".
+const asReaderBroken = `!/^fo+`
+
+// validateWarnings runs validate on spec and returns stderr, after checking
+// the sanity key logged exactly once (so a count of 0 below is trusted).
+func validateWarnings(t *testing.T, spec string) string {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "syver.yaml")
+	writeFile(t, path, sanityKey+": 1\n"+spec)
+	read := captureStderr(t)
+	code, err := Validate(t.Context(), warnConfig(t, util.WithSpecFile(path)))
+	require.NoError(t, err)
+	assert.Equal(t, 0, code)
+	out := read()
+	require.Equal(t, 1, strings.Count(out, sanityLine), out)
+	return out
+}
+
+// TestPatternWarningMatchingAsReader: with as-reader: true, a matching
+// check's matches list is read as patterns, line by line, like a file's
+// contents, so it gets the same warning, once per run.
+func TestPatternWarningMatchingAsReader(t *testing.T) {
+	out := validateWarnings(t, "matching:\n  check:\n    content: foo bar\n    as-reader: true\n"+
+		"    matches: ['"+asReaderBroken+"']\n")
+	assert.Equal(t, 1, strings.Count(out, warnLine(asReaderBroken)), out)
+	assert.Contains(t, out, "matching `check` matches: `"+asReaderBroken+"`")
+}
+
+// TestPatternWarningMatchingAsReaderInDiscovery: the same under discovery:.
+func TestPatternWarningMatchingAsReaderInDiscovery(t *testing.T) {
+	out := validateWarnings(t, "discovery:\n  matching:\n    found:\n      register: found\n"+
+		"      content: foo bar\n      as-reader: true\n      matches: ['"+asReaderBroken+"']\n"+
+		"matching:\n  plain:\n    content: x\n    matches: x\n")
+	assert.Equal(t, 1, strings.Count(out, warnLine(asReaderBroken)), out)
+	assert.Contains(t, out, "matching `found` matches: `"+asReaderBroken+"`")
+}
+
+// TestPatternWarningMatchingValueListSilent: without as-reader, a matches
+// list is a list of values compared as they are, not patterns: no warning.
+func TestPatternWarningMatchingValueListSilent(t *testing.T) {
+	out := validateWarnings(t, "matching:\n  check:\n    content: ['"+asReaderBroken+"']\n"+
+		"    matches: ['"+asReaderBroken+"']\n")
+	assert.Equal(t, 0, strings.Count(out, warnLine(asReaderBroken)), out)
+}

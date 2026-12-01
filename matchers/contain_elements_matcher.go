@@ -1,7 +1,6 @@
 package matchers
 
 import (
-	"encoding/json"
 	"fmt"
 	"reflect"
 
@@ -56,7 +55,7 @@ func (m *ContainElementsMatcher) NegatedFailureResult(actual interface{}) Matche
 func (m *ContainElementsMatcher) MarshalJSON() ([]byte, error) {
 	j := make(map[string]interface{})
 	j["contain-elements"] = m.Elements
-	return json.Marshal(j)
+	return marshalFinite(j)
 }
 
 func isMap(a any) bool {
