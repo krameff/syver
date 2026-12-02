@@ -552,11 +552,20 @@ func gpgCommand(home, name string, args ...string) *exec.Cmd {
 
 // gpgHome makes an empty gpg home directory. At cleanup it stops the agent
 // gpg starts for it and removes the agent's socket directory, which gpg keeps
-// outside the home directory when /run/user exists.
+// outside the home directory when /run/user exists. Like runGPGInstall's, the
+// directory comes from os.MkdirTemp rather than t.TempDir: without /run/user
+// (macOS, root in a container) the agent's socket is in the home directory,
+// and t.TempDir's path, which carries the test's name, pushes it past the
+// socket path limit, so the agent cannot start.
 func gpgHome(t *testing.T) string {
 	t.Helper()
-	home := t.TempDir()
-	// Registered after TempDir, so it runs before the directory is removed.
+	home, err := os.MkdirTemp("", "sk")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(home) })
+	// Registered after the removal, so it runs first and stops the agent
+	// before its directory goes.
 	t.Cleanup(func() {
 		_ = gpgCommand(home, "gpgconf", "--homedir", home, "--kill", "all").Run()
 		_ = gpgCommand(home, "gpgconf", "--homedir", home, "--remove-socketdir").Run()
