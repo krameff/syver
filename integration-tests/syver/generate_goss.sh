@@ -42,7 +42,7 @@ goss a "${args[@]}" dns --timeout 1s --server 127.0.0.1:8053 MX:dnstest.io
 
 goss a "${args[@]}" dns --timeout 1s --server 127.0.0.1:8053 NS:dnstest.io
 
-goss a "${args[@]}" dns --timeout 1s --server 8.8.8.8 PTR:54.243.154.1
+goss a "${args[@]}" dns --timeout 1s --server 127.0.0.1:8053 PTR:54.243.154.1
 
 goss a "${args[@]}" dns --timeout 1s --server 127.0.0.1:8053 SRV:_https._tcp.dnstest.io
 
