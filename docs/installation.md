@@ -61,15 +61,40 @@ explains why. On Windows, download the binary from the releases page.
 The script checks the downloaded binary against the release's
 `syver_<version>_SHA256SUMS` file and stops without installing anything if the
 checksum does not match, the binary is not listed, or the file cannot be
-downloaded. Set `SYVER_SKIP_CHECKSUM=1` to install without the check. The
-`dsyver` and `dgoss` wrappers come from the source tree rather than the
-release, so the checksum file does not cover them. Each file is moved into
-`SYVER_DST` only once it has downloaded completely, so a failed download never
-leaves a partial file behind. If the binary fails to download or verify, any
-existing `syver` is left in place; the binary is installed before the
-wrappers, so if a wrapper download fails, `syver` has already been updated,
-and that wrapper and any after it keep their previous versions, or are not
-installed if there were none.
+downloaded.
+
+When `gpg` is installed, the script also checks the signature on that file,
+`syver_<version>_SHA256SUMS.rsa.sig`, against the project's RSA signing key
+(see [Verifying release signatures](#verifying-release-signatures)). The key
+is built into the script rather than downloaded. It is the RSA key because
+gpg in FIPS mode rejects the Ed25519 one. The script stops without installing
+anything if the signature is bad or was made by any other key, or if the
+release has no signature. The only releases that may have none are the ones
+published before v0.20.0, and only when you name one with `SYVER_VER`: a
+release the script found as the latest must always be signed. gpg works in a
+directory of its own under `$TMPDIR` (or `/tmp`), which is removed when the
+script exits, so your own keyring is not touched.
+
+Once the binary is verified, the script runs `syver --version` and stops
+without installing anything unless the binary reports the version it asked
+for, so an older release cannot be passed off under a newer version's name.
+
+The script installs on the checksum alone, with a warning, when `gpg` is not
+installed, and when you name a release from before v0.20.0, which has no
+`.rsa.sig`. Set `SYVER_SKIP_CHECKSUM=1` to install without either check. Any
+warning is repeated at the end of the output, so it is not lost among the
+downloads.
+
+The `dsyver` and `dgoss` wrappers come from the source tree at the same tag
+as the binary, not from the release, so neither check covers them.
+
+Each file is moved into `SYVER_DST` only once it has downloaded completely,
+so a failed download never leaves a partial file behind. If the binary fails
+to download or verify (checksum, signature or version), any existing `syver`
+is left in place; the binary is installed before the wrappers, so if a
+wrapper download fails, `syver` has already been updated, and that wrapper
+and any after it keep their previous versions, or are not installed if there
+were none.
 
 Release assets are raw, uncompressed binaries named `syver-<os>-<arch>`
 (for example `syver-linux-amd64`; Windows builds are named `syver-windows-amd64.exe`).
@@ -120,6 +145,7 @@ instead:
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/krameff/syver/main/krameff-syver-key-rsa.asc | gpg --import
+# download syver_<version>_SHA256SUMS.rsa.sig and the checksum file from the release page, then:
 gpg --verify syver_${SYVER_VER#v}_SHA256SUMS.rsa.sig syver_${SYVER_VER#v}_SHA256SUMS
 ```
 

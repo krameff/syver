@@ -65,6 +65,20 @@
     `--format prometheus` now always carry the same value
   - The warning for a pattern that reads like a regex with no closing `/`
     now also covers a `matching` check with `as-reader: true`
+- `install.sh` checks the release signature
+  - When `gpg` is installed, `install.sh` now checks the signature on the
+    release's checksum file against the project's RSA key, which is built
+    into the script, and installs nothing if the signature is bad, made by
+    another key, or missing. An install that does not name a version
+    refuses any release without a valid signature. A release from before
+    v0.20.0, which has none, still installs on the checksum alone, with a
+    warning, when you name it with `SYVER_VER`, and so does any release
+    when `gpg` is not installed. `SYVER_SKIP_CHECKSUM=1` skips both checks
+  - The installed binary must report the version that was asked for, or
+    nothing is installed
+  - Warnings are repeated at the end of the output
+  - `dsyver` and `dgoss` now come from the same release tag as the binary.
+    When no version was given, they used to come from `main`
 
 ## 0.22.0 based on krameff/goss v0.6.0 - FIPS 140-3 mode reporting, IPv4 listeners and regex warnings
 

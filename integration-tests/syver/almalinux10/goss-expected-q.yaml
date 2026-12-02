@@ -75,7 +75,7 @@ dns:
   PTR:54.243.154.1:
     resolvable: true
     timeout: 1000
-    server: 8.8.8.8
+    server: 127.0.0.1:8053
   SRV:_https._tcp.dnstest.io:
     resolvable: true
     timeout: 1000

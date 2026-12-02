@@ -97,7 +97,11 @@ jobs:
       # `make test`, not `make cov`: it is ci/go-test.sh, the same race-enabled
       # run as release.yaml and the macOS and Windows jobs. `cov` has no -race,
       # so with it no Linux job ever ran the race detector.
+      # gpg is on ubuntu-latest, so install.sh's signature tests must run
+      # here: with this set, a missing gpg fails them instead of skipping them.
       - name: Unit tests and coverage
+        env:
+          SYVER_REQUIRE_GPG_TESTS: "1"
         run: make test
 
       - name: Discovery E2E

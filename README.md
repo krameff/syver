@@ -70,7 +70,8 @@ Say what you need checked, and Syver tells you whether it is true. It does not d
 For a walkthrough that generates a spec from a running service, validates it and serves it as a health check, see
 the [quick start guide](https://syver.readthedocs.io/en/latest/quickstart/).
 
-Install the release binary on Linux or macOS. The script checks the download against the release's checksum file:
+Install the release binary on Linux or macOS. The script checks the download against the release's checksum file,
+and, when `gpg` is installed, checks that file's signature:
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/krameff/syver/main/install.sh | sh
