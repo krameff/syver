@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -17,8 +18,11 @@ import (
 // fakeCurl records each URL install.sh asks for and writes a stub to the -o
 // target: the SHA256SUMS file is copied from $FAKE_SUMS (from
 // $FAKE_SUMS_LATER on any request after the first, when that is set), a
-// .rsa.sig from $FAKE_RSA_SIG, and anything else gets fakeBinary, so the
-// script's `--version` call succeeds offline. With -w it prints
+// .rsa.sig from $FAKE_RSA_SIG, a URL ending /dsyver or /dgoss gets fakeDsyver
+// or fakeDgoss (or the file $FAKE_DSYVER or $FAKE_DGOSS names, to serve a
+// tampered one), and anything else gets fakeBinary, so the script's
+// `--version` call succeeds offline. Each wrapper has a body of its own, so a
+// script that checked a wrapper against another file's line would fail. With -w it prints
 // $FAKE_LATEST, the URL the latest-release redirect would have landed on.
 // Each call's --proto and --proto-redir values go to $FAKE_CURL_LOG.proto.
 //
@@ -79,6 +83,12 @@ if [ -n "$out" ]; then
       fi
       : > "$FAKE_SUMS.served" ;;
     *.rsa.sig) cat "$FAKE_RSA_SIG" > "$out" ;;
+    */dsyver)
+      if [ -n "$FAKE_DSYVER" ]; then cat "$FAKE_DSYVER" > "$out"
+      else printf '%s\n' '#!/bin/sh' '# fake dsyver' > "$out"; fi ;;
+    */dgoss)
+      if [ -n "$FAKE_DGOSS" ]; then cat "$FAKE_DGOSS" > "$out"
+      else printf '%s\n' '#!/bin/sh' '# fake dgoss' > "$out"; fi ;;
     *) printf '%s\n' '#!/bin/sh' 'echo "syver version $FAKE_BINARY_VERSION"' > "$out" ;;
   esac
 fi
@@ -92,6 +102,12 @@ exit 0
 // change.
 const fakeBinary = "#!/bin/sh\necho \"syver version $FAKE_BINARY_VERSION\"\n"
 
+// fakeDsyver and fakeDgoss are what fakeCurl serves for the two wrappers.
+const (
+	fakeDsyver = "#!/bin/sh\n# fake dsyver\n"
+	fakeDgoss  = "#!/bin/sh\n# fake dgoss\n"
+)
+
 func sha256Hex(s string) string {
 	sum := sha256.Sum256([]byte(s))
 	return hex.EncodeToString(sum[:])
@@ -100,6 +116,91 @@ func sha256Hex(s string) string {
 // sumsLine is one SHA256SUMS entry in the format goreleaser writes.
 func sumsLine(content, name string) string {
 	return sha256Hex(content) + "  " + name + "\n"
+}
+
+// releaseSums is the SHA256SUMS of a release from v0.23.0, which lists the
+// binary asset and both wrappers as fakeCurl serves them, sorted by name as
+// goreleaser writes it.
+func releaseSums(asset string) string {
+	files := map[string]string{asset: fakeBinary, "dsyver": fakeDsyver, "dgoss": fakeDgoss}
+	var b strings.Builder
+	for _, name := range slices.Sorted(maps.Keys(files)) {
+		b.WriteString(sumsLine(files[name], name))
+	}
+	return b.String()
+}
+
+// writeTemp writes content to a new file and returns its path.
+func writeTemp(t *testing.T, content string) string {
+	t.Helper()
+	p := filepath.Join(t.TempDir(), "f")
+	if err := os.WriteFile(p, []byte(content), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	return p
+}
+
+// wrapperTableRe matches install.sh's pre_sums_wrappers assignment; group 1
+// is its body, one "tag dsyver-sha256 dgoss-sha256" row per line.
+var wrapperTableRe = regexp.MustCompile(`(?m)^pre_sums_wrappers='([^']*)'$`)
+
+// wrapperTable returns the rows of the pre_sums_wrappers table in script, the
+// text of install.sh, and fails unless there is exactly one table.
+func wrapperTable(t *testing.T, script string) [][]string {
+	t.Helper()
+	m := wrapperTableRe.FindAllStringSubmatch(strings.ReplaceAll(script, "\r\n", "\n"), -1)
+	if len(m) != 1 {
+		t.Fatalf("install.sh must assign pre_sums_wrappers='...' exactly once, found %d", len(m))
+	}
+	var rows [][]string
+	for line := range strings.Lines(m[0][1]) {
+		rows = append(rows, strings.Fields(line))
+	}
+	return rows
+}
+
+// fakeTable is a wrapper table giving each tag the hashes of fakeDsyver and
+// fakeDgoss, so an install of that tag gets past the wrapper check.
+func fakeTable(tags ...string) map[string][2]string {
+	rows := map[string][2]string{}
+	for _, tag := range tags {
+		rows[tag] = [2]string{sha256Hex(fakeDsyver), sha256Hex(fakeDgoss)}
+	}
+	return rows
+}
+
+// wrapperTableScript writes a copy of script (install.sh, or a copy such as
+// pinnedScript writes) whose pre_sums_wrappers table holds only rows, tag ->
+// dsyver and dgoss SHA-256, and returns its path. It fails unless the copy's
+// table really is rows.
+func wrapperTableScript(t *testing.T, script string, rows map[string][2]string) string {
+	t.Helper()
+	b, err := os.ReadFile(script)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := string(b)
+	wrapperTable(t, s)
+	var body []string
+	for _, tag := range slices.Sorted(maps.Keys(rows)) {
+		body = append(body, tag+" "+rows[tag][0]+" "+rows[tag][1])
+	}
+	loc := wrapperTableRe.FindStringIndex(s)
+	s = s[:loc[0]] + "pre_sums_wrappers='" + strings.Join(body, "\n") + "'" + s[loc[1]:]
+	got := wrapperTable(t, s)
+	if len(got) != len(rows) {
+		t.Fatalf("the copy of install.sh has %d table rows, want %d", len(got), len(rows))
+	}
+	for _, row := range got {
+		if want, ok := rows[row[0]]; !ok || len(row) != 3 || row[1] != want[0] || row[2] != want[1] {
+			t.Fatalf("the copy of install.sh has table row %q, not one of %v", row, rows)
+		}
+	}
+	p := filepath.Join(t.TempDir(), "install.sh")
+	if err := os.WriteFile(p, []byte(s), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	return p
 }
 
 type installRun struct {
@@ -137,6 +238,13 @@ func linkTools(t *testing.T, bin string, tools ...string) {
 // entry is appended to the environment, overriding the defaults set here.
 func runInstall(t *testing.T, osName, machine, sums, bin string, extra ...string) installRun {
 	t.Helper()
+	return runInstallScript(t, "install.sh", osName, machine, sums, bin, extra...)
+}
+
+// runInstallScript is runInstall for script, a copy of install.sh such as
+// wrapperTableScript writes.
+func runInstallScript(t *testing.T, script, osName, machine, sums, bin string, extra ...string) installRun {
+	t.Helper()
 	path := bin
 	if bin == "" {
 		bin = t.TempDir()
@@ -148,7 +256,7 @@ func runInstall(t *testing.T, osName, machine, sums, bin string, extra ...string
 		linkTools(t, bin, sum)
 		path = bin
 	}
-	return runScript(t, "install.sh", osName, machine, sums, bin, path, extra...)
+	return runScript(t, script, osName, machine, sums, bin, path, extra...)
 }
 
 // runGPGInstall runs script, a copy of install.sh, on Linux x86_64 with the
@@ -214,6 +322,8 @@ func runScript(t *testing.T, script, osName, machine, sums, bin, path string, ex
 		"FAKE_CURL_404=",
 		"FAKE_CURL_BLOCK=",
 		"FAKE_RSA_SIG=",
+		"FAKE_DSYVER=",
+		"FAKE_DGOSS=",
 		"FAKE_LATEST=",
 		"SYVER_SKIP_CHECKSUM=",
 		"SYVER_VER=v9.9.9", "GOSS_VER=",
@@ -326,7 +436,7 @@ func TestInstallScriptArch(t *testing.T) {
 	}
 	for _, tc := range tests {
 		t.Run(tc.os+"/"+tc.uname, func(t *testing.T) {
-			r := runInstall(t, tc.os, tc.uname, sumsLine(fakeBinary, tc.asset), "")
+			r := runInstall(t, tc.os, tc.uname, releaseSums(tc.asset), "")
 
 			if tc.asset == "" {
 				if r.err == nil || !strings.Contains(r.out, tc.err) {
@@ -338,10 +448,12 @@ func TestInstallScriptArch(t *testing.T) {
 				t.Fatalf("install.sh failed: %v\n%s", r.err, r.out)
 			}
 			// Pick the binary download out of the release requests; the
-			// SHA256SUMS fetch is checked in TestInstallScriptChecksum.
+			// SHA256SUMS fetch is checked in TestInstallScriptChecksum and
+			// the wrappers in TestInstallScriptWrappersFromRelease.
 			var got []string
 			for _, u := range r.urls {
-				if strings.Contains(u, "/releases/download/") && !strings.HasSuffix(u, "_SHA256SUMS") {
+				if strings.Contains(u, "/releases/download/") && !strings.HasSuffix(u, "_SHA256SUMS") &&
+					!strings.HasSuffix(u, "/dsyver") && !strings.HasSuffix(u, "/dgoss") {
 					got = append(got, u)
 				}
 			}
@@ -357,7 +469,8 @@ func TestInstallScriptArch(t *testing.T) {
 // binary: it is checked against the release's SHA256SUMS before it is
 // installed, and any failed download or failed check leaves nothing at the
 // destination, neither a broken file nor the private temporary directory, and
-// leaves a previously installed binary untouched.
+// leaves a previously installed binary untouched. Wrapper checks are in
+// TestInstallScriptWrapperChecksum.
 //
 // REVERT-PROOF: the pre-fix install.sh (curl without -f, written straight to
 // the destination, no checksum) fails every case except "skip checksum" and
@@ -365,13 +478,14 @@ func TestInstallScriptArch(t *testing.T) {
 // 404" and "wrapper 404". Making the comparison always pass fails "checksum
 // mismatch" and "failed upgrade keeps the old binary". Downloading straight
 // to $INSTALL_LOC fails "checksum mismatch", "binary not listed", "SHA256SUMS
-// 404" and "failed upgrade keeps the old binary".
+// 404" and "failed upgrade keeps the old binary". Moving the binary's mv back
+// above the wrapper downloads fails "wrapper 404".
 func TestInstallScriptChecksum(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("install.sh is a POSIX shell script")
 	}
 	const asset = "syver-linux-amd64"
-	good := sumsLine("other", "syver-windows-amd64.exe") + sumsLine(fakeBinary, asset)
+	good := releaseSums(asset) + sumsLine("other", "syver-windows-amd64.exe")
 	sumsURL := "https://github.com/krameff/syver/releases/download/v9.9.9/syver_9.9.9_SHA256SUMS"
 
 	tests := []struct {
@@ -402,10 +516,10 @@ func TestInstallScriptChecksum(t *testing.T) {
 			wantErr: "Checksum mismatch", want: []string{"syver"},
 		},
 		{
-			// The binary is already in place by then; the point is that the
-			// failed wrapper leaves no file of its own behind.
-			name: "wrapper 404", sums: good, env: []string{"FAKE_CURL_404=/extras/dsyver/dsyver"},
-			wantErr: "Download failed", want: []string{"syver"},
+			// The wrapper is fetched after the binary is verified and before
+			// anything is moved, so its failure leaves nothing behind.
+			name: "wrapper 404", sums: good, env: []string{"FAKE_CURL_404=/releases/download/v9.9.9/dsyver"},
+			wantErr: "Download failed",
 		},
 		{name: "unwritable destination", sums: good, missing: true, wantErr: "Cannot write to"},
 	}
@@ -494,7 +608,7 @@ func TestInstallScriptShasum(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	r := runInstall(t, "Darwin", "arm64", sumsLine(fakeBinary, "syver-darwin-arm64"), bin)
+	r := runInstall(t, "Darwin", "arm64", releaseSums("syver-darwin-arm64"), bin)
 	if r.err != nil || !strings.Contains(r.out, "Verified syver-darwin-arm64") {
 		t.Fatalf("install.sh did not verify with shasum: err=%v\n%s", r.err, r.out)
 	}
@@ -765,7 +879,8 @@ func TestInstallScriptEmbedsTheReleaseKey(t *testing.T) {
 }
 
 // TestInstallScriptSignatureVerified installs from a release whose
-// SHA256SUMS is signed by the pinned key.
+// SHA256SUMS, listing the binary and both wrappers, is signed by the pinned
+// key.
 //
 // REVERT-PROOF: reading another VALIDSIG field than the primary key's
 // fingerprint ($12) fails it with the "not the Syver release key" error.
@@ -773,7 +888,7 @@ func TestInstallScriptSignatureVerified(t *testing.T) {
 	requireGPG(t)
 	home, fprs := newKeyring(t, 1)
 	script := pinnedScript(t, exportKeys(t, home, fprs[0]), fprs[0])
-	sums := sumsLine(fakeBinary, sigTestAsset)
+	sums := releaseSums(sigTestAsset)
 
 	r := runGPGInstall(t, script, sums, "FAKE_RSA_SIG="+signFile(t, home, fprs[0], sums))
 	if r.err != nil {
@@ -785,12 +900,28 @@ func TestInstallScriptSignatureVerified(t *testing.T) {
 	if w := warnings(r.out); len(w) != 0 {
 		t.Errorf("unexpected warnings %q\n%s", w, r.out)
 	}
-	if !slices.Contains(r.urls, sigURL("v9.9.9")) {
-		t.Errorf("the signature was never fetched; requests:\n%s", strings.Join(r.urls, "\n"))
+	if n := countURL(r.urls, sigURL("v9.9.9")); n != 1 {
+		t.Errorf("the signature was fetched %d times, want once; requests:\n%s", n, strings.Join(r.urls, "\n"))
+	}
+	for _, w := range []string{"dsyver", "dgoss"} {
+		if !strings.Contains(r.out, "Verified "+w+" against syver_9.9.9_SHA256SUMS") {
+			t.Errorf("%s was not verified against the signed SHA256SUMS\n%s", w, r.out)
+		}
 	}
 	if got := dstEntries(t, r.dst); !slices.Equal(got, []string{"dgoss", "dsyver", "syver"}) {
 		t.Errorf("destination holds %q\n%s", got, r.out)
 	}
+}
+
+// countURL counts the requests for url.
+func countURL(urls []string, url string) int {
+	n := 0
+	for _, u := range urls {
+		if u == url {
+			n++
+		}
+	}
+	return n
 }
 
 // TestInstallScriptBadSignatureFails serves a SHA256SUMS changed after it was
@@ -826,7 +957,9 @@ func TestInstallScriptNonPinnedSignerFails(t *testing.T) {
 	requireGPG(t)
 	home, fprs := newKeyring(t, 2)
 	script := pinnedScript(t, exportKeys(t, home, fprs...), fprs[0])
-	sums := sumsLine(fakeBinary, sigTestAsset)
+	// The "pinned key" row gets past the signature, so the wrappers are
+	// listed too.
+	sums := releaseSums(sigTestAsset)
 
 	t.Run("pinned key", func(t *testing.T) {
 		r := runGPGInstall(t, script, sums, "FAKE_RSA_SIG="+signFile(t, home, fprs[0], sums))
@@ -876,14 +1009,18 @@ func TestInstallScriptMissingRSASigFailsFrom020(t *testing.T) {
 
 // TestInstallScriptMissingRSASigWarnsBefore020 pins releases published
 // before .rsa.sig existed (the first, a middle one and the last): they
-// install, with one warning.
+// install, with one warning. They are in install.sh's wrapper table, whose
+// real hashes the fake wrappers do not match, so the script run has the fake
+// wrappers' hashes in its table for these tags.
 //
 // REVERT-PROOF: making pre_signing_release always fail fails every row.
 func TestInstallScriptMissingRSASigWarnsBefore020(t *testing.T) {
 	requireGPG(t)
-	for _, ver := range []string{"v0.7.0", "v0.9.4", "v0.16.1"} {
+	tags := []string{"v0.7.0", "v0.9.4", "v0.16.1"}
+	script := wrapperTableScript(t, "install.sh", fakeTable(tags...))
+	for _, ver := range tags {
 		t.Run(ver, func(t *testing.T) {
-			r := runGPGInstall(t, "install.sh", sumsLine(fakeBinary, sigTestAsset), "SYVER_VER="+ver)
+			r := runGPGInstall(t, script, sumsLine(fakeBinary, sigTestAsset), "SYVER_VER="+ver)
 			if r.err != nil {
 				t.Fatalf("install.sh failed: %v\n%s", r.err, r.out)
 			}
@@ -922,7 +1059,8 @@ func TestInstallScriptLatestUnsignedFails(t *testing.T) {
 // TestInstallScriptVersionMismatchFails serves a binary that reports another
 // version than the one asked for, as an older genuine release served under a
 // newer tag would: its signed SUMS names no version, so only the binary can
-// tell. Nothing is installed.
+// tell. Nothing is installed, wrappers included. Both versions are past the
+// wrapper table, so the wrappers are checked against the SUMS and pass.
 //
 // REVERT-PROOF: removing the version comparison fails both rows.
 func TestInstallScriptVersionMismatchFails(t *testing.T) {
@@ -931,7 +1069,7 @@ func TestInstallScriptVersionMismatchFails(t *testing.T) {
 	}
 	check := func(t *testing.T, r installRun) {
 		t.Helper()
-		if r.err == nil || !strings.Contains(r.out, `reports "syver version 0.20.0", not "syver version 0.22.0"`) {
+		if r.err == nil || !strings.Contains(r.out, `reports "syver version 0.23.0", not "syver version 0.24.0"`) {
 			t.Fatalf("want a version mismatch error, got err=%v\n%s", r.err, r.out)
 		}
 		if got := dstEntries(t, r.dst); len(got) != 0 {
@@ -939,17 +1077,17 @@ func TestInstallScriptVersionMismatchFails(t *testing.T) {
 		}
 	}
 	t.Run("no gpg", func(t *testing.T) {
-		check(t, runInstall(t, "Linux", "x86_64", sumsLine(fakeBinary, sigTestAsset), "",
-			"SYVER_VER=v0.22.0", "FAKE_BINARY_VERSION=0.20.0"))
+		check(t, runInstall(t, "Linux", "x86_64", releaseSums(sigTestAsset), "",
+			"SYVER_VER=v0.24.0", "FAKE_BINARY_VERSION=0.23.0"))
 	})
 	t.Run("signed", func(t *testing.T) {
 		requireGPG(t)
 		home, fprs := newKeyring(t, 1)
 		script := pinnedScript(t, exportKeys(t, home, fprs[0]), fprs[0])
-		sums := sumsLine(fakeBinary, sigTestAsset)
-		r := runGPGInstall(t, script, sums, "SYVER_VER=v0.22.0", "FAKE_BINARY_VERSION=0.20.0",
+		sums := releaseSums(sigTestAsset)
+		r := runGPGInstall(t, script, sums, "SYVER_VER=v0.24.0", "FAKE_BINARY_VERSION=0.23.0",
 			"FAKE_RSA_SIG="+signFile(t, home, fprs[0], sums))
-		if !strings.Contains(r.out, "Verified syver_0.22.0_SHA256SUMS signature") {
+		if !strings.Contains(r.out, "Verified syver_0.24.0_SHA256SUMS signature") {
 			t.Errorf("the signature was not verified first\n%s", r.out)
 		}
 		check(t, r)
@@ -962,10 +1100,15 @@ func TestInstallScriptVersionMismatchFails(t *testing.T) {
 // never used. Each row serves a signed file and an unsigned one that lists
 // the binary, in one order or the other.
 //
+// The "wrappers" row does the same for dsyver and dgoss: the signed file lists
+// the binary served and other wrappers, and the unsigned one served on any
+// later request lists the wrappers served.
+//
 // REVERT-PROOF: fetching SHA256SUMS again for the signature check, after the
 // checksum, fails the "forged first" row: the install succeeds and the file
 // is fetched twice. The "signed first" row covers the mirror image, a fresh
-// fetch for the checksum after the signature check.
+// fetch for the checksum after the signature check. Fetching it again for the
+// wrapper checks fails the "wrappers" row the same way.
 func TestInstallScriptChecksumUsesTheSignedSums(t *testing.T) {
 	requireGPG(t)
 	home, fprs := newKeyring(t, 1)
@@ -1009,6 +1152,22 @@ func TestInstallScriptChecksumUsesTheSignedSums(t *testing.T) {
 			}
 		})
 	}
+	t.Run("wrappers", func(t *testing.T) {
+		signed := sumsLine(fakeBinary, sigTestAsset) + sumsLine("the genuine dsyver", "dsyver") +
+			sumsLine("the genuine dgoss", "dgoss")
+		r := runGPGInstall(t, script, signed, "FAKE_RSA_SIG="+signFile(t, home, fprs[0], signed),
+			"FAKE_SUMS_LATER="+writeTemp(t, releaseSums(sigTestAsset)))
+		if r.err == nil || !strings.Contains(r.out, "Checksum mismatch for dsyver") {
+			t.Fatalf("want a dsyver checksum mismatch, got err=%v\n%s", r.err, r.out)
+		}
+		if got := dstEntries(t, r.dst); len(got) != 0 {
+			t.Errorf("a failed install left %q behind\n%s", got, r.out)
+		}
+		sums := "https://github.com/krameff/syver/releases/download/v9.9.9/syver_9.9.9_SHA256SUMS"
+		if n, m := countURL(r.urls, sums), countURL(r.urls, sigURL("v9.9.9")); n != 1 || m != 1 {
+			t.Errorf("SHA256SUMS fetched %d times and its signature %d, want once each", n, m)
+		}
+	})
 }
 
 // TestInstallScriptCurlHTTPSOnly checks that every download install.sh makes,
@@ -1020,7 +1179,7 @@ func TestInstallScriptCurlHTTPSOnly(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("install.sh is a POSIX shell script")
 	}
-	r := runInstall(t, "Linux", "x86_64", sumsLine(fakeBinary, sigTestAsset), "",
+	r := runInstall(t, "Linux", "x86_64", releaseSums(sigTestAsset), "",
 		"SYVER_VER=", "FAKE_LATEST=https://github.com/krameff/syver/releases/tag/v9.8.7")
 	if r.err != nil {
 		t.Fatalf("install.sh failed: %v\n%s", r.err, r.out)
@@ -1031,6 +1190,12 @@ func TestInstallScriptCurlHTTPSOnly(t *testing.T) {
 	for _, p := range r.protos {
 		if !strings.HasPrefix(p, "proto==https redir==https ") {
 			t.Errorf("curl call not restricted to HTTPS: %s", p)
+		}
+	}
+	for _, w := range []string{"dsyver", "dgoss"} {
+		want := "proto==https redir==https https://github.com/krameff/syver/releases/download/v9.8.7/" + w
+		if !slices.Contains(r.protos, want) {
+			t.Errorf("no HTTPS-only request for %s; calls:\n%s", w, strings.Join(r.protos, "\n"))
 		}
 	}
 }
@@ -1051,7 +1216,7 @@ func TestInstallScriptLeavesNoAgent(t *testing.T) {
 	pgrep := requireTool(t, "pgrep")
 	home, fprs := newKeyring(t, 1)
 	script := pinnedScript(t, exportKeys(t, home, fprs[0]), fprs[0])
-	sums := sumsLine(fakeBinary, sigTestAsset)
+	sums := releaseSums(sigTestAsset)
 	sig := signFile(t, home, fprs[0], sums)
 
 	// gpg puts an agent's sockets in /run/user/<uid>/gnupg/d.<hash> when
@@ -1124,7 +1289,7 @@ func TestInstallScriptLongDestination(t *testing.T) {
 	requireGPG(t)
 	home, fprs := newKeyring(t, 1)
 	script := pinnedScript(t, exportKeys(t, home, fprs[0]), fprs[0])
-	sums := sumsLine(fakeBinary, sigTestAsset)
+	sums := releaseSums(sigTestAsset)
 	dst := filepath.Join(t.TempDir(), strings.Repeat("d", 90))
 	if err := os.Mkdir(dst, 0o755); err != nil {
 		t.Fatal(err)
@@ -1139,88 +1304,435 @@ func TestInstallScriptLongDestination(t *testing.T) {
 }
 
 // TestInstallScriptNoGPGWarns installs on a PATH without gpg: the install
-// goes ahead, the checksum is still verified, and one warning says the
-// signature was not checked.
+// goes ahead, the binary's and the wrappers' checksums are still verified,
+// and one warning says the signature was not checked. A wrapper that does
+// not match still stops the install.
 //
-// REVERT-PROOF: making the no-gpg branch exit 1 fails it; so does dropping
-// the warning summary at the end of install.sh.
+// REVERT-PROOF: making the no-gpg branch exit 1 fails "verified"; so does
+// dropping the warning summary at the end of install.sh. Skipping the wrapper
+// checks when gpg is absent fails "dsyver mismatch".
 func TestInstallScriptNoGPGWarns(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("install.sh is a POSIX shell script")
 	}
-	r := runInstall(t, "Linux", "x86_64", sumsLine(fakeBinary, sigTestAsset), "")
-	if r.err != nil {
-		t.Fatalf("install.sh failed without gpg: %v\n%s", r.err, r.out)
-	}
-	if !strings.Contains(r.out, "Verified "+sigTestAsset+" against syver_9.9.9_SHA256SUMS") {
-		t.Errorf("the checksum was not verified\n%s", r.out)
-	}
-	checkWarned(t, r.out, "gpg is not installed", "signature")
-	if slices.Contains(r.urls, sigURL("v9.9.9")) {
-		t.Errorf("fetched a signature it cannot check")
-	}
-	if got := dstEntries(t, r.dst); !slices.Equal(got, []string{"dgoss", "dsyver", "syver"}) {
-		t.Errorf("destination holds %q\n%s", got, r.out)
-	}
+	t.Run("verified", func(t *testing.T) {
+		r := runInstall(t, "Linux", "x86_64", releaseSums(sigTestAsset), "")
+		if r.err != nil {
+			t.Fatalf("install.sh failed without gpg: %v\n%s", r.err, r.out)
+		}
+		for _, name := range []string{sigTestAsset, "dsyver", "dgoss"} {
+			if !strings.Contains(r.out, "Verified "+name+" against syver_9.9.9_SHA256SUMS") {
+				t.Errorf("the checksum of %s was not verified\n%s", name, r.out)
+			}
+		}
+		checkWarned(t, r.out, "gpg is not installed", "signature", "the checksums were verified")
+		if slices.Contains(r.urls, sigURL("v9.9.9")) {
+			t.Errorf("fetched a signature it cannot check")
+		}
+		if got := dstEntries(t, r.dst); !slices.Equal(got, []string{"dgoss", "dsyver", "syver"}) {
+			t.Errorf("destination holds %q\n%s", got, r.out)
+		}
+	})
+	t.Run("dsyver mismatch", func(t *testing.T) {
+		sums := sumsLine(fakeBinary, sigTestAsset) + sumsLine("tampered", "dsyver") + sumsLine(fakeDgoss, "dgoss")
+		r := runInstall(t, "Linux", "x86_64", sums, "")
+		if r.err == nil || !strings.Contains(r.out, "Checksum mismatch for dsyver") {
+			t.Fatalf("want a dsyver checksum mismatch, got err=%v\n%s", r.err, r.out)
+		}
+		if got := dstEntries(t, r.dst); len(got) != 0 {
+			t.Errorf("a failed install left %q behind\n%s", got, r.out)
+		}
+	})
 }
 
 // TestInstallScriptSkipChecksumSkipsSignature: SYVER_SKIP_CHECKSUM=1 skips
-// the signature check as well as the checksum, even with gpg installed.
+// the signature check as well as the checksums, the wrappers' included, even
+// with gpg installed, and one warning names all three files.
 //
 // REVERT-PROOF: calling verify_signature outside the SYVER_SKIP_CHECKSUM
-// branch fails it with the missing-signature error.
+// branch fails it with the missing-signature error. The old warning, which
+// named only the binary ("its checksum or its signature"), fails it.
 func TestInstallScriptSkipChecksumSkipsSignature(t *testing.T) {
 	requireGPG(t)
 	r := runGPGInstall(t, "install.sh", "", "SYVER_SKIP_CHECKSUM=1")
 	if r.err != nil {
 		t.Fatalf("install.sh failed: %v\n%s", r.err, r.out)
 	}
-	checkWarned(t, r.out, "SYVER_SKIP_CHECKSUM=1", "checksum or its signature")
+	checkWarned(t, r.out, "SYVER_SKIP_CHECKSUM=1", sigTestAsset+", dsyver and dgoss", "checksums or the signature")
 	for _, u := range r.urls {
 		if strings.HasSuffix(u, "_SHA256SUMS") || strings.HasSuffix(u, ".rsa.sig") {
 			t.Errorf("fetched %s with SYVER_SKIP_CHECKSUM=1", u)
 		}
 	}
+	if got := dstEntries(t, r.dst); !slices.Equal(got, []string{"dgoss", "dsyver", "syver"}) {
+		t.Errorf("destination holds %q\n%s", got, r.out)
+	}
 }
 
-// TestInstallScriptWrappersPinnedToTag checks that dsyver and dgoss come from
-// the same tag as the binary, whether the version was pinned or resolved from
-// the latest release. They used to come from main when it was not pinned, so
-// a release could install wrappers newer than itself.
+// TestInstallScriptWrappersFromRelease checks that dsyver and dgoss come from
+// the same release as the binary, whether the version was pinned, resolved
+// from the latest release, or is one of the releases whose wrappers are
+// checked against install.sh's table, and never from the source tree on
+// raw.githubusercontent.com.
 //
-// REVERT-PROOF: restoring WRAPPER_REF='main' fails the "latest" row.
-func TestInstallScriptWrappersPinnedToTag(t *testing.T) {
+// REVERT-PROOF: restoring either raw.githubusercontent.com URL fails every
+// row.
+func TestInstallScriptWrappersFromRelease(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("install.sh is a POSIX shell script")
 	}
+	table := wrapperTableScript(t, "install.sh", fakeTable("v0.22.0"))
 	for _, tc := range []struct {
-		name string
-		env  []string
-		tag  string
+		name   string
+		script string
+		sums   string
+		env    []string
+		tag    string
 	}{
-		{"pinned", nil, "v9.9.9"},
-		{"latest", []string{"SYVER_VER=", "FAKE_LATEST=https://github.com/krameff/syver/releases/tag/v9.8.7"}, "v9.8.7"},
+		{"pinned", "install.sh", releaseSums(sigTestAsset), nil, "v9.9.9"},
+		{
+			"latest", "install.sh", releaseSums(sigTestAsset),
+			[]string{"SYVER_VER=", "FAKE_LATEST=https://github.com/krameff/syver/releases/tag/v9.8.7"}, "v9.8.7",
+		},
+		{"pinned table tag", table, sumsLine(fakeBinary, sigTestAsset), []string{"SYVER_VER=v0.22.0"}, "v0.22.0"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			r := runInstall(t, "Linux", "x86_64", sumsLine(fakeBinary, sigTestAsset), "", tc.env...)
+			r := runInstallScript(t, tc.script, "Linux", "x86_64", tc.sums, "", tc.env...)
 			if r.err != nil {
 				t.Fatalf("install.sh failed: %v\n%s", r.err, r.out)
 			}
 			var wrappers []string
 			for _, u := range r.urls {
 				if strings.Contains(u, "raw.githubusercontent.com") {
+					t.Errorf("requested %s", u)
+				}
+				if strings.HasSuffix(u, "/dsyver") || strings.HasSuffix(u, "/dgoss") {
 					wrappers = append(wrappers, u)
 				}
 			}
-			want := []string{
-				"https://raw.githubusercontent.com/krameff/syver/" + tc.tag + "/extras/dsyver/dsyver",
-				"https://raw.githubusercontent.com/krameff/syver/" + tc.tag + "/extras/dsyver/dgoss",
-			}
-			if !slices.Equal(wrappers, want) {
+			release := "https://github.com/krameff/syver/releases/download/" + tc.tag + "/"
+			if want := []string{release + "dsyver", release + "dgoss"}; !slices.Equal(wrappers, want) {
 				t.Errorf("wrapper downloads = %q, want %q", wrappers, want)
 			}
-			if !slices.Contains(r.urls, "https://github.com/krameff/syver/releases/download/"+tc.tag+"/"+sigTestAsset) {
+			if !slices.Contains(r.urls, release+sigTestAsset) {
 				t.Errorf("the binary did not come from %s; requests:\n%s", tc.tag, strings.Join(r.urls, "\n"))
+			}
+		})
+	}
+}
+
+// TestInstallScriptWrapperChecksum covers how install.sh checks dsyver and
+// dgoss against the release's SHA256SUMS, for a release that is not in its
+// table: each must be listed under its own whole name with its own hash, or
+// nothing is installed and an existing install is left as it was.
+//
+// REVERT-PROOF: deleting the dgoss check fails the dgoss rows; looking up
+// the wrong name fails "lines swapped"; any mv above the checks fails
+// "existing install"; a table lookup matching a tag that starts with
+// SYVER_VER (index($1, t) == 1) fails "v0.2" and "v0.22", and one matching a
+// SYVER_VER that starts with a tag (index(t, $1) == 1) fails "v0.22.0-rc.1".
+func TestInstallScriptWrapperChecksum(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("install.sh is a POSIX shell script")
+	}
+	bin := sumsLine(fakeBinary, sigTestAsset)
+	dsyver, dgoss := sumsLine(fakeDsyver, "dsyver"), sumsLine(fakeDgoss, "dgoss")
+	type row struct {
+		name     string
+		sums     string
+		env      []string
+		existing bool // syver, dsyver and dgoss are already installed
+		wantErr  string
+	}
+	rows := []row{
+		{name: "dsyver mismatch", sums: bin + sumsLine("tampered", "dsyver") + dgoss, wantErr: "Checksum mismatch for dsyver"},
+		{name: "dgoss mismatch", sums: bin + dsyver + sumsLine("tampered", "dgoss"), wantErr: "Checksum mismatch for dgoss"},
+		{
+			// Each line holds the other wrapper's hash, so a check that read
+			// the wrong line would pass.
+			name: "lines swapped", sums: bin + sumsLine(fakeDgoss, "dsyver") + sumsLine(fakeDsyver, "dgoss"),
+			wantErr: "Checksum mismatch for dsyver",
+		},
+		{name: "dsyver not listed", sums: bin + dgoss, wantErr: "dsyver is not listed in syver_9.9.9_SHA256SUMS"},
+		{name: "dgoss not listed", sums: bin + dsyver, wantErr: "dgoss is not listed in syver_9.9.9_SHA256SUMS"},
+		{
+			// The name only appears inside other entries, so a match on
+			// anything looser than the whole name would pass.
+			name:    "dsyver only inside another entry",
+			sums:    bin + sumsLine(fakeDsyver, "xdsyver") + sumsLine(fakeDsyver, "dsyver.sha256") + dgoss,
+			wantErr: "dsyver is not listed in",
+		},
+		{
+			name: "existing install, dgoss mismatch", sums: bin + dsyver + sumsLine("tampered", "dgoss"),
+			existing: true, wantErr: "Checksum mismatch for dgoss",
+		},
+	}
+	// None of these is in the table, and their SHA256SUMS lists only the
+	// binary, as a release from before v0.23.0 does. v0.22.0-rc.1 has a table
+	// tag as a prefix, and v0.2 and v0.22 are prefixes of one, so a lookup
+	// matching less than the whole tag either way would find a row.
+	for _, ver := range []string{"v0.23.0", "v0.22.1", "v0.22.0-rc.1", "v0.2", "v0.22", "vnext"} {
+		rows = append(rows, row{
+			name: "unlisted " + ver, sums: bin, env: []string{"SYVER_VER=" + ver},
+			wantErr: "dsyver is not listed in syver_" + strings.TrimPrefix(ver, "v") + "_SHA256SUMS, so " + ver + " is not installed",
+		})
+	}
+	old := map[string]string{"syver": "old syver\n", "dsyver": "old dsyver\n", "dgoss": "old dgoss\n"}
+	for _, tc := range rows {
+		t.Run(tc.name, func(t *testing.T) {
+			env := tc.env
+			var dst string
+			if tc.existing {
+				dst = t.TempDir()
+				for name, body := range old {
+					if err := os.WriteFile(filepath.Join(dst, name), []byte(body), 0o755); err != nil {
+						t.Fatal(err)
+					}
+				}
+				env = append(slices.Clone(env), "SYVER_DST="+dst)
+			}
+			r := runInstall(t, "Linux", "x86_64", tc.sums, "", env...)
+			if dst == "" {
+				dst = r.dst
+			}
+			if r.err == nil || !strings.Contains(r.out, tc.wantErr) {
+				t.Fatalf("want a %q error, got err=%v\n%s", tc.wantErr, r.err, r.out)
+			}
+			got := dstEntries(t, dst)
+			if !tc.existing {
+				if len(got) != 0 {
+					t.Errorf("a failed install left %q behind\n%s", got, r.out)
+				}
+				return
+			}
+			if !slices.Equal(got, []string{"dgoss", "dsyver", "syver"}) {
+				t.Errorf("destination holds %q\n%s", got, r.out)
+			}
+			for name, body := range old {
+				if b, err := os.ReadFile(filepath.Join(dst, name)); err != nil || string(b) != body {
+					t.Errorf("the installed %s is %q (%v), want it untouched: %q", name, b, err, body)
+				}
+			}
+		})
+	}
+}
+
+// TestInstallScriptWrapperTable covers the releases before v0.23.0, whose
+// SHA256SUMS does not list the wrappers: their dsyver and dgoss are checked
+// against install.sh's table, whatever the SHA256SUMS says, and the binary is
+// still checked against the SHA256SUMS. The script run has the fake wrappers'
+// hashes in its table for v0.16.1 and v0.22.0.
+//
+// REVERT-PROOF: a "SHA256SUMS first, table if absent" lookup fails "table
+// wins"; deleting the table lookup fails the success rows ("dsyver is not
+// listed"); wrapping the binary check in the table branch fails "tampered
+// binary".
+func TestInstallScriptWrapperTable(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("install.sh is a POSIX shell script")
+	}
+	script := wrapperTableScript(t, "install.sh", fakeTable("v0.16.1", "v0.22.0"))
+	bin := sumsLine(fakeBinary, sigTestAsset)
+	pinned := []string{"SYVER_VER=v0.22.0"}
+	latest := []string{"SYVER_VER=", "FAKE_LATEST=https://github.com/krameff/syver/releases/tag/v0.22.0"}
+	tampered := writeTemp(t, "#!/bin/sh\n# planted\n")
+
+	for _, tc := range []struct {
+		name    string
+		sums    string
+		env     []string
+		wantErr string // empty: installs, with only the gpg warning
+	}{
+		{name: "pinned", sums: bin, env: pinned},
+		{name: "latest", sums: bin, env: latest},
+		{name: "pinned, dsyver tampered", sums: bin, env: append(slices.Clone(pinned), "FAKE_DSYVER="+tampered), wantErr: "Checksum mismatch for dsyver"},
+		{name: "latest, dgoss tampered", sums: bin, env: append(slices.Clone(latest), "FAKE_DGOSS="+tampered), wantErr: "Checksum mismatch for dgoss"},
+		{
+			// The SHA256SUMS lists the planted wrapper; the table still wins.
+			name: "table wins", sums: bin + sumsLine("#!/bin/sh\n# planted\n", "dsyver") + sumsLine(fakeDgoss, "dgoss"),
+			env: append(slices.Clone(pinned), "FAKE_DSYVER="+tampered), wantErr: "Checksum mismatch for dsyver",
+		},
+		{name: "tampered binary", sums: sumsLine("tampered", sigTestAsset), env: pinned, wantErr: "Checksum mismatch for " + sigTestAsset},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := runInstallScript(t, script, "Linux", "x86_64", tc.sums, "", tc.env...)
+			if tc.wantErr != "" {
+				if r.err == nil || !strings.Contains(r.out, tc.wantErr) {
+					t.Fatalf("want a %q error, got err=%v\n%s", tc.wantErr, r.err, r.out)
+				}
+				if got := dstEntries(t, r.dst); len(got) != 0 {
+					t.Errorf("a failed install left %q behind\n%s", got, r.out)
+				}
+				return
+			}
+			if r.err != nil {
+				t.Fatalf("install.sh failed: %v\n%s", r.err, r.out)
+			}
+			for _, w := range []string{"dsyver", "dgoss"} {
+				if !strings.Contains(r.out, "Verified "+w+" against the hashes in this script for v0.22.0") {
+					t.Errorf("%s was not verified against the table\n%s", w, r.out)
+				}
+			}
+			checkWarned(t, r.out, "gpg is not installed")
+			if got := dstEntries(t, r.dst); !slices.Equal(got, []string{"dgoss", "dsyver", "syver"}) {
+				t.Errorf("destination holds %q\n%s", got, r.out)
+			}
+		})
+	}
+	t.Run("pinned v0.16.1, gpg", func(t *testing.T) {
+		requireGPG(t)
+		r := runGPGInstall(t, script, bin, "SYVER_VER=v0.16.1")
+		if r.err != nil {
+			t.Fatalf("install.sh failed: %v\n%s", r.err, r.out)
+		}
+		if !strings.Contains(r.out, "Verified dsyver against the hashes in this script for v0.16.1") {
+			t.Errorf("dsyver was not verified against the table\n%s", r.out)
+		}
+		checkWarned(t, r.out, "before v0.20.0", "no signature", "the checksums were verified")
+		if got := dstEntries(t, r.dst); !slices.Equal(got, []string{"dgoss", "dsyver", "syver"}) {
+			t.Errorf("destination holds %q\n%s", got, r.out)
+		}
+	})
+}
+
+// preSigningRe matches install.sh's pre_signing_releases assignment.
+var preSigningRe = regexp.MustCompile(`(?m)^pre_signing_releases='([^']*)'$`)
+
+// hex64Re is a SHA-256 as the table holds it: 64 lowercase hex digits.
+var hex64Re = regexp.MustCompile(`^[0-9a-f]{64}$`)
+
+// TestInstallScriptWrapperTableTags checks the shape of install.sh's wrapper
+// table: its tags are exactly the releases before v0.23.0 (the releases from
+// before signing, plus v0.20.0, v0.21.0 and v0.22.0), none twice, and every
+// hash is 64 lowercase hex digits. It reads install.sh as text, so it runs on
+// every OS.
+//
+// REVERT-PROOF: deleting a row, adding a v0.23.0 row, or upper-casing a digit
+// fails it.
+func TestInstallScriptWrapperTableTags(t *testing.T) {
+	b, err := os.ReadFile("install.sh")
+	if err != nil {
+		t.Fatal(err)
+	}
+	script := strings.ReplaceAll(string(b), "\r\n", "\n")
+	m := preSigningRe.FindAllStringSubmatch(script, -1)
+	if len(m) != 1 {
+		t.Fatalf("install.sh must assign pre_signing_releases='...' exactly once, found %d", len(m))
+	}
+	want := append(strings.Fields(m[0][1]), "v0.20.0", "v0.21.0", "v0.22.0")
+	var tags []string
+	for _, row := range wrapperTable(t, script) {
+		if len(row) != 3 {
+			t.Errorf("table row %q is not: tag dsyver-sha256 dgoss-sha256", row)
+			continue
+		}
+		if slices.Contains(tags, row[0]) {
+			t.Errorf("table lists %s twice", row[0])
+		}
+		tags = append(tags, row[0])
+		for _, h := range row[1:] {
+			if !hex64Re.MatchString(h) {
+				t.Errorf("table row %s: %q is not 64 lowercase hex digits", row[0], h)
+			}
+		}
+	}
+	slices.Sort(tags)
+	slices.Sort(want)
+	if !slices.Equal(tags, want) {
+		t.Errorf("table tags = %q, want %q", tags, want)
+	}
+}
+
+// TestInstallScriptWrapperTableMatchesGit checks each row of install.sh's
+// wrapper table against the release tag it names: the tag's
+// extras/dsyver/dsyver and extras/dsyver/dgoss must hash to the row's values.
+// A CI checkout does not fetch the tags, so it skips, naming them, when any
+// is missing; it runs wherever the checkout has the release tags. It
+// guards against a mistyped hash when the table is written or edited; the
+// release assets and their .sha256 files were checked once, when it was
+// generated.
+//
+// REVERT-PROOF: changing one hex digit of one row fails it.
+func TestInstallScriptWrapperTableMatchesGit(t *testing.T) {
+	git, err := exec.LookPath("git")
+	if err != nil {
+		t.Skip("git is not installed")
+	}
+	b, err := os.ReadFile("install.sh")
+	if err != nil {
+		t.Fatal(err)
+	}
+	rows := wrapperTable(t, string(b))
+	var missing []string
+	for _, row := range rows {
+		if len(row) != 3 {
+			t.Fatalf("table row %q is not: tag dsyver-sha256 dgoss-sha256", row)
+		}
+		if exec.Command(git, "rev-parse", "-q", "--verify", "refs/tags/"+row[0]).Run() != nil {
+			missing = append(missing, row[0])
+		}
+	}
+	if len(missing) != 0 {
+		t.Skipf("the release tags %q are not in this checkout", missing)
+	}
+	for _, row := range rows {
+		for i, name := range []string{"dsyver", "dgoss"} {
+			// cat-file prints the blob's bytes as committed, with no
+			// end-of-line conversion, as the release published them.
+			out, err := exec.Command(git, "cat-file", "blob", row[0]+":extras/dsyver/"+name).Output()
+			if err != nil {
+				t.Fatalf("git cat-file %s:extras/dsyver/%s: %v", row[0], name, err)
+			}
+			if got := sha256Hex(string(out)); got != row[i+1] {
+				t.Errorf("%s %s: the table has %s, the tag has %s", row[0], name, row[i+1], got)
+			}
+		}
+	}
+}
+
+// TestInstallScriptInstalledMode checks that syver, dsyver and dgoss are
+// installed with mode 0755 exactly, whatever the umask install.sh runs
+// under: 000 would otherwise leave them world-writable, and 077 unreadable
+// to other users.
+//
+// REVERT-PROOF: deleting the chmod line fails every row; going back to
+// `chmod +x` on the binary and `chmod +rx` on the wrappers fails "000"
+// (0777) and "077" (0700).
+func TestInstallScriptInstalledMode(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("install.sh is a POSIX shell script")
+	}
+	script, err := filepath.Abs("install.sh")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// By its full path: runInstall's PATH holds only the tools install.sh
+	// needs, and no sh.
+	sh, err := exec.LookPath("sh")
+	if err != nil {
+		t.Skip("sh not available")
+	}
+	for _, umask := range []string{"000", "022", "077"} {
+		t.Run(umask, func(t *testing.T) {
+			// runScript runs `sh <script>`; this one sets the umask and runs
+			// install.sh in its place, so fakeCurl's downloads get it too.
+			wrapper := filepath.Join(t.TempDir(), "umask.sh")
+			body := "umask " + umask + "\nexec '" + sh + "' '" + script + "' \"$@\"\n"
+			if err := os.WriteFile(wrapper, []byte(body), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			r := runInstallScript(t, wrapper, "Linux", "x86_64", releaseSums(sigTestAsset), "")
+			if r.err != nil {
+				t.Fatalf("install.sh failed: %v\n%s", r.err, r.out)
+			}
+			for _, name := range []string{"syver", "dsyver", "dgoss"} {
+				fi, err := os.Stat(filepath.Join(r.dst, name))
+				if err != nil {
+					t.Fatal(err)
+				}
+				if got := fi.Mode().Perm(); got != 0o755 {
+					t.Errorf("umask %s: %s installed with mode %#o, want 0755", umask, name, got)
+				}
 			}
 		})
 	}

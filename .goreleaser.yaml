@@ -115,6 +115,21 @@ dockers_v2:
 checksum:
   algorithm: sha256
   name_template: "{{ .ProjectName }}_{{ .Version }}_SHA256SUMS"
+  # Everything published beside the binaries is listed here too, so the
+  # signature on this file covers it. install.sh relies on dsyver and dgoss
+  # being listed. release.extra_files below is this same list, through the
+  # anchor, and internal/repotest/goreleaser_config_test.go fails if the two
+  # ever differ.
+  extra_files: &published_extra_files
+    # Directories are now *syver; the goss-named wrappers inside them are the
+    # compatibility shims and keep their filenames.
+    - glob: ./extras/*syver/*goss*
+    - glob: ./extras/dsyver/dsyver*
+    - glob: ./extras/dcsyver/dcsyver*
+    - glob: ./extras/ksyver/ksyver*
+    - glob: ./extras/sbxsyver/sbxsyver*
+    - glob: ./krameff-syver-key.asc
+    - glob: ./krameff-syver-key-rsa.asc
 
 # SPDX, one document per archive. Chosen over CycloneDX deliberately: it is
 # goreleaser's own default and the format federal consumers expect, and the
@@ -230,16 +245,9 @@ signs:
     stdin: "{{ .Env.GPG_RSA_PASSPHRASE }}"
 
 release:
-  extra_files:
-    # Directories are now *syver; the goss-named wrappers inside them are the
-    # compatibility shims and keep their filenames.
-    - glob: ./extras/*syver/*goss*
-    - glob: ./extras/dsyver/dsyver*
-    - glob: ./extras/dcsyver/dcsyver*
-    - glob: ./extras/ksyver/ksyver*
-    - glob: ./extras/sbxsyver/sbxsyver*
-    - glob: ./krameff-syver-key.asc
-    - glob: ./krameff-syver-key-rsa.asc
+  # The list under checksum.extra_files above, so every file published here is
+  # in the signed checksum file.
+  extra_files: *published_extra_files
 
 snapshot:
   version_template: "{{ incpatch .Version }}-next"

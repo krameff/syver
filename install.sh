@@ -27,18 +27,18 @@ if [ -z "$SYVER_VER" ]; then
     echo "ERROR: Could not automatically detect latest version, set SYVER_VER env var and re-run"
     exit 1
 fi
-# The wrapper scripts are fetched from the same tag as the binary, so the two
-# always come from one release.
-WRAPPER_REF="$SYVER_VER"
 INSTALL_LOC="${SYVER_DST%/}/syver"
 DSYVER_INSTALL_LOC="${SYVER_DST%/}/dsyver"
 DGOSS_INSTALL_LOC="${SYVER_DST%/}/dgoss"
 
-# Every download lands in a private directory inside SYVER_DST and is moved
-# into place only once it is complete (and, for the binary, verified), so a
-# failed or interrupted install never leaves a truncated file or an HTML error
-# page where the binary should be. Creating the directory doubles as the
-# writability check, and the trap removes it however the script exits.
+# Every download lands in a private directory inside SYVER_DST, and nothing
+# is moved into place until the binary and both wrappers are complete and
+# verified, so a failed download or check leaves SYVER_DST as it was, and no
+# truncated file or HTML error page ever lands where the binary should be.
+# The three final moves are not atomic as a set: an interrupt or a failed
+# move during them can leave some files new and some old. Creating the
+# directory doubles as the writability check, and the trap removes it
+# however the script exits.
 TMP_DIR=""
 GPG_DIR=""
 cleanup() {
@@ -154,6 +154,80 @@ pre_signing_release() {
     return 1
 }
 
+# dsyver and dgoss as published in each release before v0.23.0, whose
+# SHA256SUMS does not list them: tag, dsyver SHA-256, dgoss SHA-256.
+# Generated from the signed release tags (git show <tag>:extras/dsyver/<name>)
+# and checked against each release's assets and published .sha256 files.
+# Closed, because those releases are frozen. Releases from v0.23.0 list both in SHA256SUMS.
+pre_sums_wrappers='v0.7.0 bc73326d53309499eb9351dea754caa27fed42b39be078efe82795d47fb13f5b a29e66d2bbc2e69f9a9a322c9fcce91cbae834f9d956e43db1d1c8fb7babed00
+v0.8.0 bc73326d53309499eb9351dea754caa27fed42b39be078efe82795d47fb13f5b a29e66d2bbc2e69f9a9a322c9fcce91cbae834f9d956e43db1d1c8fb7babed00
+v0.9.0 bc73326d53309499eb9351dea754caa27fed42b39be078efe82795d47fb13f5b a29e66d2bbc2e69f9a9a322c9fcce91cbae834f9d956e43db1d1c8fb7babed00
+v0.9.1 bc73326d53309499eb9351dea754caa27fed42b39be078efe82795d47fb13f5b a29e66d2bbc2e69f9a9a322c9fcce91cbae834f9d956e43db1d1c8fb7babed00
+v0.9.2 bc73326d53309499eb9351dea754caa27fed42b39be078efe82795d47fb13f5b a29e66d2bbc2e69f9a9a322c9fcce91cbae834f9d956e43db1d1c8fb7babed00
+v0.9.3 bc73326d53309499eb9351dea754caa27fed42b39be078efe82795d47fb13f5b a29e66d2bbc2e69f9a9a322c9fcce91cbae834f9d956e43db1d1c8fb7babed00
+v0.9.4 bc73326d53309499eb9351dea754caa27fed42b39be078efe82795d47fb13f5b a29e66d2bbc2e69f9a9a322c9fcce91cbae834f9d956e43db1d1c8fb7babed00
+v0.10.0 bc73326d53309499eb9351dea754caa27fed42b39be078efe82795d47fb13f5b a29e66d2bbc2e69f9a9a322c9fcce91cbae834f9d956e43db1d1c8fb7babed00
+v0.11.0 bc73326d53309499eb9351dea754caa27fed42b39be078efe82795d47fb13f5b a29e66d2bbc2e69f9a9a322c9fcce91cbae834f9d956e43db1d1c8fb7babed00
+v0.11.1 bc73326d53309499eb9351dea754caa27fed42b39be078efe82795d47fb13f5b a29e66d2bbc2e69f9a9a322c9fcce91cbae834f9d956e43db1d1c8fb7babed00
+v0.11.2 bc73326d53309499eb9351dea754caa27fed42b39be078efe82795d47fb13f5b a29e66d2bbc2e69f9a9a322c9fcce91cbae834f9d956e43db1d1c8fb7babed00
+v0.12.0 bc73326d53309499eb9351dea754caa27fed42b39be078efe82795d47fb13f5b a29e66d2bbc2e69f9a9a322c9fcce91cbae834f9d956e43db1d1c8fb7babed00
+v0.12.1 a1bc1fed5ae01fb8635eda12153d3d61b1dcb33a0489904ba0108b29a4378e39 8e904fe4f12b018206925e942ca725c70ada7d588a2728036b65abdd90db60d7
+v0.12.2 a1bc1fed5ae01fb8635eda12153d3d61b1dcb33a0489904ba0108b29a4378e39 8e904fe4f12b018206925e942ca725c70ada7d588a2728036b65abdd90db60d7
+v0.13.0 a1bc1fed5ae01fb8635eda12153d3d61b1dcb33a0489904ba0108b29a4378e39 8e904fe4f12b018206925e942ca725c70ada7d588a2728036b65abdd90db60d7
+v0.14.0 1f8ff1b4a5a435c3f7e15a58b8b2749b4b22f09504642c631b6abd1c9fa403c8 69dac925594242e4428eb5028607260001ff125e9279aff40b97cc3190fdf349
+v0.15.0 1f8ff1b4a5a435c3f7e15a58b8b2749b4b22f09504642c631b6abd1c9fa403c8 942d824ed1d2542688faf527a84fda4af67e62a3594adc8219f03ad57c18fc88
+v0.15.1 c97d3295557843dcab332a7c1ecc3ce0729061799afeb765b265fcdfab2cf3d6 ec007cf37db190a9162312f8dacd34ccd7e93a7b48d9223bc7ea01cb9c0aeb37
+v0.15.2 c97d3295557843dcab332a7c1ecc3ce0729061799afeb765b265fcdfab2cf3d6 ec007cf37db190a9162312f8dacd34ccd7e93a7b48d9223bc7ea01cb9c0aeb37
+v0.15.3 4735e4b4b2349223e3d524037037528a2cee7627c7b9fa607cc6968d66da5935 96adeeb5c23c5103b7044e0cf50c0d45ffe3d75b9403e1118c25ebf4ba09f87a
+v0.16.0 4735e4b4b2349223e3d524037037528a2cee7627c7b9fa607cc6968d66da5935 96adeeb5c23c5103b7044e0cf50c0d45ffe3d75b9403e1118c25ebf4ba09f87a
+v0.16.1 4735e4b4b2349223e3d524037037528a2cee7627c7b9fa607cc6968d66da5935 96adeeb5c23c5103b7044e0cf50c0d45ffe3d75b9403e1118c25ebf4ba09f87a
+v0.20.0 4735e4b4b2349223e3d524037037528a2cee7627c7b9fa607cc6968d66da5935 96adeeb5c23c5103b7044e0cf50c0d45ffe3d75b9403e1118c25ebf4ba09f87a
+v0.21.0 4735e4b4b2349223e3d524037037528a2cee7627c7b9fa607cc6968d66da5935 96adeeb5c23c5103b7044e0cf50c0d45ffe3d75b9403e1118c25ebf4ba09f87a
+v0.22.0 4735e4b4b2349223e3d524037037528a2cee7627c7b9fa607cc6968d66da5935 96adeeb5c23c5103b7044e0cf50c0d45ffe3d75b9403e1118c25ebf4ba09f87a'
+
+# check_hash NAME WANT FROM exits unless TMP_DIR/NAME hashes to WANT, which
+# came from FROM.
+check_hash() {
+    got=$(sha256 "$TMP_DIR/$1") || {
+        echo "ERROR: Neither sha256sum nor shasum is available to verify the binary; set SYVER_SKIP_CHECKSUM=1 to install without verifying" >&2
+        exit 1
+    }
+    if [ "$got" != "$2" ]; then
+        echo "ERROR: Checksum mismatch for $1: expected $2, got $got" >&2
+        exit 1
+    fi
+    echo "Verified $1 against $3"
+}
+
+# check_sum NAME SUMS [SUFFIX] exits unless TMP_DIR/NAME has the SHA-256 that
+# TMP_DIR/SUMS lists for NAME. The name must match a whole entry, not part of
+# one. SUFFIX ends the error when NAME is not listed.
+check_sum() {
+    want=$(awk -v name="$1" '$2 == name { print $1; exit }' "$TMP_DIR/$2")
+    if [ -z "$want" ]; then
+        echo "ERROR: $1 is not listed in $2${3:-}" >&2
+        exit 1
+    fi
+    check_hash "$1" "$want" "$2"
+}
+
+# check_wrapper NAME COLUMN checks a downloaded wrapper: against
+# pre_sums_wrappers (COLUMN 2 for dsyver, 3 for dgoss) when SYVER_VER is one of
+# its tags, and against SHA256SUMS otherwise. For a tag in the table the
+# SHA256SUMS is not consulted at all: it is unsigned before v0.20.0, and
+# whoever could replace an old release's assets could add a line to it.
+check_wrapper() {
+    case "$SYVER_VER" in
+        '' | *[!0-9A-Za-z.-]*) want="" ;;
+        *) want=$(printf '%s\n' "$pre_sums_wrappers" | awk -v t="$SYVER_VER" -v c="$2" '$1 == t { print $c; exit }') ;;
+    esac
+    if [ -n "$want" ]; then
+        check_hash "$1" "$want" "the hashes in this script for $SYVER_VER"
+    else
+        check_sum "$1" "$sums" ", so $SYVER_VER is not installed"
+    fi
+}
+
 # warn MESSAGE prints a warning now and keeps it for the summary printed when
 # the script finishes, so it is not lost in the download output.
 WARNINGS=""
@@ -168,7 +242,7 @@ warn() {
 # the pinned key. Without gpg it warns and returns.
 verify_signature() {
     if ! command -v gpg >/dev/null 2>&1; then
-        warn "gpg is not installed, so the signature on $1 was not checked; the checksum was verified"
+        warn "gpg is not installed, so the signature on $1 was not checked; the checksums were verified"
         return 0
     fi
     sig="$1.rsa.sig"
@@ -178,7 +252,7 @@ verify_signature() {
         # signature. A release that "latest" points at never may: otherwise
         # whoever can publish a release could tag it v0.19.9 and skip the check.
         if [ "$pinned" = 1 ] && pre_signing_release "$SYVER_VER"; then
-            warn "$SYVER_VER is from before v0.20.0 and has no signature to check; the checksum was verified"
+            warn "$SYVER_VER is from before v0.20.0 and has no signature to check; the checksums were verified"
             return 0
         fi
         echo "ERROR: Could not download $release_url/$sig. Every release from v0.20.0 is signed, and an older one installs without a signature only when SYVER_VER names it, so $SYVER_VER is not installed" >&2
@@ -270,36 +344,38 @@ asset="syver-$os-$arch"
 download "$release_url/$asset" "$TMP_DIR/$asset"
 
 # Each release publishes syver_<version>_SHA256SUMS (the version without its
-# leading v) listing every release binary, and from v0.20.0 a signature over
-# it. SYVER_SKIP_CHECKSUM=1 skips both checks, for a mirror or release that
-# does not carry the files.
+# leading v) listing every release binary, from v0.23.0 the wrapper scripts
+# too, and from v0.20.0 a signature over it. The file is fetched once, and the
+# binary and the wrappers are all checked against that one copy, the one whose
+# signature was checked. SYVER_SKIP_CHECKSUM=1 skips every check, for a mirror
+# or release that does not carry the files.
 verified=0
 if [ "${SYVER_SKIP_CHECKSUM:-}" = "1" ]; then
-    warn "SYVER_SKIP_CHECKSUM=1, installing $asset without verifying its checksum or its signature"
+    warn "SYVER_SKIP_CHECKSUM=1, installing $asset, dsyver and dgoss without verifying their checksums or the signature"
 else
     sums="syver_${SYVER_VER#v}_SHA256SUMS"
     curl --proto '=https' --proto-redir '=https' -fsSL "$release_url/$sums" -o "$TMP_DIR/$sums" || {
         echo "ERROR: Could not download $release_url/$sums to verify the binary; set SYVER_SKIP_CHECKSUM=1 to install without verifying" >&2
         exit 1
     }
-    want=$(awk -v name="$asset" '$2 == name { print $1; exit }' "$TMP_DIR/$sums")
-    if [ -z "$want" ]; then
-        echo "ERROR: $asset is not listed in $sums" >&2
-        exit 1
-    fi
-    got=$(sha256 "$TMP_DIR/$asset") || {
-        echo "ERROR: Neither sha256sum nor shasum is available to verify the binary; set SYVER_SKIP_CHECKSUM=1 to install without verifying" >&2
-        exit 1
-    }
-    if [ "$got" != "$want" ]; then
-        echo "ERROR: Checksum mismatch for $asset: expected $want, got $got" >&2
-        exit 1
-    fi
-    echo "Verified $asset against $sums"
+    check_sum "$asset" "$sums"
     verify_signature "$sums"
     verified=1
 fi
-chmod +x "$TMP_DIR/$asset"
+
+# The wrapper scripts come from the same release as the binary, and are
+# fetched after whatever checks ran on the binary and the signature.
+download "$release_url/dsyver" "$TMP_DIR/dsyver"
+# The goss-named wrapper is still shipped as a working shim, under the
+# compatibility policy in docs/goss-vs-syver.md.
+download "$release_url/dgoss" "$TMP_DIR/dgoss"
+if [ "$verified" = 1 ]; then
+    check_wrapper dsyver 2
+    check_wrapper dgoss 3
+fi
+
+# An explicit mode, so the installed files do not depend on the umask.
+chmod 0755 "$TMP_DIR/$asset" "$TMP_DIR/dsyver" "$TMP_DIR/dgoss"
 # The signed SUMS names no version, so a genuine older release could be served
 # under a newer tag. The verified binary must report the version asked for.
 version_out=$("$TMP_DIR/$asset" --version 2>&1) || {
@@ -314,26 +390,17 @@ if [ "$verified" = 1 ]; then
         exit 1
     fi
 fi
+
+# Everything has passed: only now is anything in SYVER_DST replaced. Each move
+# is a rename within one filesystem.
 mv -f "$TMP_DIR/$asset" "$INSTALL_LOC"
 echo "Syver $SYVER_VER has been installed to $INSTALL_LOC"
 echo "syver --version"
 printf '%s\n' "$version_out"
-
-# The wrapper scripts come from the source tree at the release's tag rather
-# than from the release itself, so SHA256SUMS does not cover them.
-dsyver_url="https://raw.githubusercontent.com/krameff/syver/$WRAPPER_REF/extras/dsyver/dsyver"
-download "$dsyver_url" "$TMP_DIR/dsyver"
-chmod +rx "$TMP_DIR/dsyver"
 mv -f "$TMP_DIR/dsyver" "$DSYVER_INSTALL_LOC"
-echo "dsyver $WRAPPER_REF has been installed to $DSYVER_INSTALL_LOC"
-
-# The goss-named wrapper is still shipped as a working shim, under the
-# compatibility policy in docs/goss-vs-syver.md.
-dgoss_url="https://raw.githubusercontent.com/krameff/syver/$WRAPPER_REF/extras/dsyver/dgoss"
-download "$dgoss_url" "$TMP_DIR/dgoss"
-chmod +rx "$TMP_DIR/dgoss"
+echo "dsyver $SYVER_VER has been installed to $DSYVER_INSTALL_LOC"
 mv -f "$TMP_DIR/dgoss" "$DGOSS_INSTALL_LOC"
-echo "dgoss $WRAPPER_REF has been installed to $DGOSS_INSTALL_LOC (compatibility shim)"
+echo "dgoss $SYVER_VER has been installed to $DGOSS_INSTALL_LOC (compatibility shim)"
 
 # dsyver copies the syver binary into the container it tests, and the darwin
 # binary installed above cannot run in a Linux container.

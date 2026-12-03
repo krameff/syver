@@ -35,8 +35,10 @@ func (l *lockedBuffer) String() string {
 // TestInstallScriptSignalCleansUp interrupts install.sh while it downloads a
 // wrapper, after the signature check has started a gpg-agent, and checks that
 // the HUP, INT and TERM trap still cleans up: no private directory left in
-// SYVER_DST, no gpg home left in TMPDIR, and no agent running. The signal goes
-// to the whole process group, as a Ctrl-C at a terminal does.
+// SYVER_DST, no gpg home left in TMPDIR, and no agent running. Nothing is
+// installed either, because nothing is moved into SYVER_DST until the
+// wrappers have been checked. The signal goes to the whole process group, as
+// a Ctrl-C at a terminal does.
 //
 // It runs under every POSIX shell it finds (sh, dash, busybox sh). bash
 // cleans up on these signals even without the trap, so on a host whose sh is
@@ -44,7 +46,8 @@ func (l *lockedBuffer) String() string {
 //
 // REVERT-PROOF (dash, busybox ash): deleting the
 // `trap 'cleanup; exit 1' HUP INT TERM` line fails every row with the
-// leftovers.
+// leftovers. Moving the binary's mv above the wrapper downloads fails every
+// row with the installed syver.
 func TestInstallScriptSignalCleansUp(t *testing.T) {
 	requireGPG(t)
 	pgrep := requireTool(t, "pgrep")
@@ -105,8 +108,8 @@ func TestInstallScriptSignalCleansUp(t *testing.T) {
 					"HOME="+user, "GNUPGHOME="+filepath.Join(user, "gnupg"), "TMPDIR="+gpgTmp,
 					"FAKE_CURL_LOG="+filepath.Join(work, "curl.log"),
 					"FAKE_SUMS="+sumsFile, "FAKE_SUMS_LATER=", "FAKE_CURL_404=", "FAKE_LATEST=",
-					"FAKE_RSA_SIG="+sig,
-					"FAKE_CURL_BLOCK=/extras/dsyver/dsyver", "FAKE_CURL_BLOCKED="+blocked,
+					"FAKE_RSA_SIG="+sig, "FAKE_DSYVER=", "FAKE_DGOSS=",
+					"FAKE_CURL_BLOCK=/releases/download/v9.9.9/dsyver", "FAKE_CURL_BLOCKED="+blocked,
 					"FAKE_BINARY_VERSION=9.9.9",
 					"SYVER_SKIP_CHECKSUM=", "SYVER_VER=v9.9.9", "GOSS_VER=",
 					"SYVER_DST="+dst, "GOSS_DST=")
@@ -156,6 +159,9 @@ func TestInstallScriptSignalCleansUp(t *testing.T) {
 				for _, e := range dstEntries(t, dst) {
 					if strings.HasPrefix(e, ".syver-install.") {
 						t.Errorf("private directory %s left in SYVER_DST after %v", e, signal)
+					}
+					if e == "syver" || e == "dsyver" || e == "dgoss" {
+						t.Errorf("%s was installed before the wrappers were checked (%v)", e, signal)
 					}
 				}
 				checkUntouched(t, user)
