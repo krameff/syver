@@ -79,22 +79,26 @@ Once the binary is verified, the script runs `syver --version` and stops
 without installing anything unless the binary reports the version it asked
 for, so an older release cannot be passed off under a newer version's name.
 
-The script installs on the checksum alone, with a warning, when `gpg` is not
+The script installs on the checksums alone, with a warning, when `gpg` is not
 installed, and when you name a release from before v0.20.0, which has no
-`.rsa.sig`. Set `SYVER_SKIP_CHECKSUM=1` to install without either check. Any
-warning is repeated at the end of the output, so it is not lost among the
-downloads.
+`.rsa.sig`. Set `SYVER_SKIP_CHECKSUM=1` to install without any of these
+checks, including the checks on the wrappers below. Any warning is repeated
+at the end of the output, so it is not lost among the downloads.
 
-The `dsyver` and `dgoss` wrappers come from the source tree at the same tag
-as the binary, not from the release, so neither check covers them.
+The script downloads `dsyver` and `dgoss` from the same release and checks
+them before installing anything: from v0.23.0, against the release's signed
+checksum file, which lists them; for an earlier release, whose checksum file
+does not list them, against checksums built into the script. It stops
+without installing anything if either does not match or, from v0.23.0, is
+not listed.
 
-Each file is moved into `SYVER_DST` only once it has downloaded completely,
-so a failed download never leaves a partial file behind. If the binary fails
-to download or verify (checksum, signature or version), any existing `syver`
-is left in place; the binary is installed before the wrappers, so if a
-wrapper download fails, `syver` has already been updated, and that wrapper
-and any after it keep their previous versions, or are not installed if there
-were none.
+Nothing is moved into `SYVER_DST` until the binary and both wrappers have
+downloaded and passed every check, so if a download or check fails, nothing
+in `SYVER_DST` is changed: an existing `syver`, `dsyver` and `dgoss` are left
+as they were. The three files are then moved into place one after another;
+an interrupt or a failed move during those moves can leave some of them new
+and some old. The installed files are always mode `0755`, whatever the
+umask.
 
 Release assets are raw, uncompressed binaries named `syver-<os>-<arch>`
 (for example `syver-linux-amd64`; Windows builds are named `syver-windows-amd64.exe`).
@@ -152,6 +156,10 @@ gpg --verify syver_${SYVER_VER#v}_SHA256SUMS.rsa.sig syver_${SYVER_VER#v}_SHA256
 A `gpg --verify` output of `Good signature from "Krameff Solutions Limited..."`
 confirms the checksum file (and therefore every archive listed in it) came
 from this project and hasn't been tampered with.
+
+From v0.23.0 the checksum file also lists the wrapper scripts, their
+`.sha256` files and the two public keys, so the same
+`sha256sum --ignore-missing -c` checks a wrapper downloaded from the release.
 
 ## FIPS 140-3 mode
 

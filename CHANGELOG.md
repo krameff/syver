@@ -79,6 +79,15 @@
   - Warnings are repeated at the end of the output
   - `dsyver` and `dgoss` now come from the same release tag as the binary.
     When no version was given, they used to come from `main`
+- `install.sh` checks `dsyver` and `dgoss`
+  - The release checksum file now lists the wrapper scripts and the public
+    keys, so the release signature covers them
+  - `install.sh` downloads `dsyver` and `dgoss` from the release and checks
+    them before installing anything, against that file from this release
+    on and against checksums built into the script for earlier releases.
+    If any check fails, nothing is installed
+  - `syver`, `dsyver` and `dgoss` are now always installed with mode
+    `0755`, whatever the umask
 
 ## 0.22.0 based on krameff/goss v0.6.0 - FIPS 140-3 mode reporting, IPv4 listeners and regex warnings
 
