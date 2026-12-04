@@ -211,7 +211,7 @@ Error: syver.yaml: syver-version is set, so unknown top-level keys are errors (p
   syver.yaml:12: "totally-made-up-key"
 ```
 
-`validate` exits 78, the same as for any other spec that fails to load.
+`validate` exits 78 (3 with `--format nagios`), the same as for any other spec that fails to load.
 `render` fails the same way. `syver serve` refuses to start and exits
 non-zero rather than serving a health endpoint for a spec it could not read.
 `syver add` and `syver autoadd` refuse to write the file and leave it exactly

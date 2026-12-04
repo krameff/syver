@@ -3,9 +3,9 @@ package main
 import (
 	"context"
 	"fmt"
+	"io"
 	"log"
 	"os"
-	"os/signal"
 	"runtime"
 	"slices"
 	"strings"
@@ -193,7 +193,9 @@ func addSubcommands() []*cli.Command {
 			Usage:   addSubcommandUsage[key],
 			Flags:   flags,
 			Action: func(ctx context.Context, c *cli.Command) error {
-				fatalAlphaIfNeeded(c)
+				if err := alphaGate(c); err != nil {
+					return err
+				}
 				return syver.AddResources(resolveSpecPath(c), resourceName, c.Args().Slice(), newRuntimeConfigFromCLI(c))
 			},
 		})
@@ -210,7 +212,41 @@ func logLevelFlag(aliases ...string) *cli.StringFlag {
 		Value:   "INFO",
 		Usage:   "Log verbosity level",
 		Sources: nonEmptyEnvVars("SYVER_LOGLEVEL", "GOSS_LOGLEVEL"),
+		// Checked at parse time, so a typo is a usage error before the spec
+		// loads. A bad value from the environment is checked before any command
+		// runs, help included.
+		Validator: syver.ValidateLogLevel,
 	}
+}
+
+// validateFormat is validate's --format Validator: any format
+// outputs.Outputers() lists, discovery included.
+func validateFormat(f string) error {
+	if !outputs.IsValidFormat(f) {
+		return fmt.Errorf("bad output format %q; valid options: %s", f, strings.Join(outputs.Outputers(), ", "))
+	}
+	return nil
+}
+
+// serveFormats are the formats serve can render: every format
+// outputs.Outputers() lists that outputs.GetOutputer accepts, which leaves out
+// discovery. serve's --format help and its Validator both read this list.
+func serveFormats() []string {
+	var names []string
+	for _, n := range outputs.Outputers() {
+		if _, err := outputs.GetOutputer(n); err == nil {
+			names = append(names, n)
+		}
+	}
+	return names
+}
+
+// validateServeFormat is serve's --format Validator: one of serveFormats().
+func validateServeFormat(f string) error {
+	if !slices.Contains(serveFormats(), f) {
+		return fmt.Errorf("bad output format %q; valid options: %s", f, strings.Join(serveFormats(), ", "))
+	}
+	return nil
 }
 
 // logLevelFromCLI returns the log level set closest to the running command,
@@ -230,9 +266,10 @@ func logLevelFromCLI(c *cli.Command) string {
 
 // newApp builds the syver CLI command tree. Split out from main() so
 // tests can inspect the command tree (Name, flags, subcommand aliases)
-// without invoking app.Run / os.Exit.
+// and run it without exiting the process: Actions return exit-coded errors
+// (exit.go) and only main exits.
 func newApp() *cli.Command {
-	return &cli.Command{
+	app := &cli.Command{
 		EnableShellCompletion: true,
 		Version:               appVersion(),
 		Name:                  "syver",
@@ -274,11 +311,12 @@ func newApp() *cli.Command {
 				Usage:   "Validate system",
 				Flags: []cli.Flag{
 					&cli.StringFlag{
-						Name:    "format",
-						Aliases: []string{"f"},
-						Value:   "rspecish",
-						Usage:   fmt.Sprintf("Format to output in, valid options: %s", outputs.Outputers()),
-						Sources: nonEmptyEnvVars("SYVER_FMT", "GOSS_FMT"),
+						Name:      "format",
+						Aliases:   []string{"f"},
+						Value:     "rspecish",
+						Usage:     fmt.Sprintf("Format to output in, valid options: %s", outputs.Outputers()),
+						Sources:   nonEmptyEnvVars("SYVER_FMT", "GOSS_FMT"),
+						Validator: validateFormat,
 					},
 					&cli.StringSliceFlag{
 						Name:    "format-options",
@@ -323,16 +361,7 @@ func newApp() *cli.Command {
 						Sources: nonEmptyEnvVars("SYVER_DISCOVER", "GOSS_DISCOVER"),
 					},
 				},
-				Action: func(ctx context.Context, c *cli.Command) error {
-					fatalAlphaIfNeeded(c)
-					code, err := syver.Validate(ctx, newRuntimeConfigFromCLI(c))
-					if err != nil {
-						color.Red(fmt.Sprintf("Error: %v\n", err))
-					}
-					os.Exit(code)
-
-					return nil
-				},
+				Action: validateAction,
 			},
 			{
 				Name:    "serve",
@@ -340,11 +369,12 @@ func newApp() *cli.Command {
 				Usage:   "Serve a health endpoint",
 				Flags: []cli.Flag{
 					&cli.StringFlag{
-						Name:    "format",
-						Aliases: []string{"f"},
-						Value:   "rspecish",
-						Usage:   fmt.Sprintf("Format to output in, valid options: %s", outputs.Outputers()),
-						Sources: nonEmptyEnvVars("SYVER_FMT", "GOSS_FMT"),
+						Name:      "format",
+						Aliases:   []string{"f"},
+						Value:     "rspecish",
+						Usage:     fmt.Sprintf("Format to output in, valid options: %s", serveFormats()),
+						Sources:   nonEmptyEnvVars("SYVER_FMT", "GOSS_FMT"),
+						Validator: validateServeFormat,
 					},
 					&cli.StringSliceFlag{
 						Name:    "format-options",
@@ -407,8 +437,12 @@ func newApp() *cli.Command {
 						Sources: nonEmptyEnvVars("SYVER_DISCOVER", "GOSS_DISCOVER"),
 					},
 				},
+				// No interrupt check: a signal is how a supervisor stops a
+				// server, and the graceful shutdown exits 0.
 				Action: func(ctx context.Context, c *cli.Command) error {
-					fatalAlphaIfNeeded(c)
+					if err := alphaGate(c); err != nil {
+						return err
+					}
 					return syver.Serve(ctx, newRuntimeConfigFromCLI(c))
 				},
 			},
@@ -432,24 +466,16 @@ func newApp() *cli.Command {
 						Usage: "Run no discovery: tests; every register the spec declares renders as false",
 					},
 				},
-				Action: func(ctx context.Context, c *cli.Command) error {
-					fatalAlphaIfNeeded(c)
-					j, err := syver.RenderJSON(ctx, newRuntimeConfigFromCLI(c))
-					if err != nil {
-						return err
-					}
-
-					fmt.Print(j)
-
-					return nil
-				},
+				Action: renderAction,
 			},
 			{
 				Name:    "autoadd",
 				Aliases: []string{"aa"},
 				Usage:   "automatically add all matching resource to the test suite",
 				Action: func(ctx context.Context, c *cli.Command) error {
-					fatalAlphaIfNeeded(c)
+					if err := alphaGate(c); err != nil {
+						return err
+					}
 					return syver.AutoAddResources(resolveSpecPath(c), c.Args().Slice(), newRuntimeConfigFromCLI(c))
 				},
 			},
@@ -467,6 +493,94 @@ func newApp() *cli.Command {
 			},
 		},
 	}
+	return prepareApp(app)
+}
+
+// validateAction runs `syver validate`. The result goes to the command's
+// Writer; errors go to the same stream for the human formats and nagios
+// (outputs.ErrorsToStdout) and to its ErrWriter for every other format.
+func validateAction(ctx context.Context, c *cli.Command) error {
+	if err := alphaGate(c); err != nil {
+		return err
+	}
+	cfg := newRuntimeConfigFromCLI(c)
+	cfg.OutputWriter = c.Root().Writer
+	cfg.ErrWriter = c.Root().ErrWriter
+	// Before the spec loads, so --color and --no-color also govern an error
+	// printed before any check runs.
+	if cfg.NoColor != nil {
+		color.NoColor = *cfg.NoColor
+	}
+	errOut := cfg.ErrWriter
+	toStdout := outputs.ErrorsToStdout(cfg.OutputFormat)
+	if toStdout {
+		errOut = cfg.OutputWriter
+	}
+
+	code, err := syver.Validate(ctx, cfg)
+
+	// An interrupt wins over every other outcome: the result already printed
+	// stays, and the exit status says it was interrupted.
+	if icode, ok := interruptCode(ctx); ok {
+		writeErrorLine(errOut, toStdout, fmt.Sprintf("interrupted (%v)", context.Cause(ctx)))
+		return exitWith(icode)
+	}
+	if err != nil {
+		writeErrorLine(errOut, toStdout, err.Error())
+	}
+	if cfg.OutputFormat == "nagios" {
+		code = nagiosExitCode(code, err)
+	}
+	if code != 0 {
+		return exitWith(code)
+	}
+	return nil
+}
+
+// nagiosExitCode keeps validate's exit status inside the Nagios plugin range
+// (0 OK, 1 WARNING, 2 CRITICAL, 3 UNKNOWN) and in agreement with the status
+// line. A spec that cannot be read (78) and any other error that stops the run
+// (1 with an error) are UNKNOWN; a --retry-timeout that runs out (3) printed
+// a GOSS CRITICAL status line, so it is CRITICAL.
+func nagiosExitCode(code int, err error) int {
+	switch {
+	case code == 78:
+		return 3
+	case code == 1 && err != nil:
+		return 3
+	case code == 3:
+		return 2
+	}
+	return code
+}
+
+// writeErrorLine writes "Error: <msg>". On stdout it is red unless colour is
+// off, as it always was; on stderr it is never coloured.
+func writeErrorLine(w io.Writer, toStdout bool, msg string) {
+	if toStdout {
+		_, _ = color.New(color.FgRed).Fprintf(w, "Error: %s\n", msg)
+		return
+	}
+	fmt.Fprintf(w, "Error: %s\n", msg)
+}
+
+// renderAction runs `syver render`, writing to the command's Writer.
+func renderAction(ctx context.Context, c *cli.Command) error {
+	if err := alphaGate(c); err != nil {
+		return err
+	}
+	j, err := syver.RenderJSON(ctx, newRuntimeConfigFromCLI(c))
+	// Interrupted: print nothing rendered, since discovery: checks cut short
+	// would have rendered as not discovered.
+	if icode, ok := interruptCode(ctx); ok {
+		writeErrorLine(c.Root().ErrWriter, false, fmt.Sprintf("interrupted (%v)", context.Cause(ctx)))
+		return exitWith(icode)
+	}
+	if err != nil {
+		return err
+	}
+	fmt.Fprint(c.Root().Writer, j)
+	return nil
 }
 
 func main() {
@@ -474,28 +588,15 @@ func main() {
 
 	addAlphaFlagIfNeeded(app)
 	// Cancel on SIGINT/SIGTERM rather than relying on the process dying. The
-	// context reaches system/command.go's exec, so Ctrl-C now stops in-flight
+	// context reaches system/command.go's exec, so Ctrl-C stops in-flight
 	// commands instead of leaving them running until they finish on their own.
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	defer stop()
-
-	// NotifyContext suppresses the default "signal terminates the process"
-	// behaviour for as long as it is installed. That is the point for the first
-	// signal -- we want an orderly wind-down -- but it must not be permanent:
-	// any code path that does not watch ctx would otherwise become unkillable
-	// by anything short of SIGKILL. Restoring the default disposition as soon
-	// as the first signal lands means a second one behaves exactly as it did
-	// before this handler existed, so an impatient Ctrl-C or a supervisor's
-	// escalation still works.
-	go func() {
-		<-ctx.Done()
-		stop()
-	}()
-
+	// notifyContext records which signal it was, so validate and render can
+	// exit 130 or 143, and restores the default disposition after the first
+	// signal, so a second one terminates the process.
+	ctx, stop := notifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	err := app.Run(ctx, os.Args)
-	if err != nil {
-		log.Fatal(err)
-	}
+	stop()
+	os.Exit(finish(err, os.Stderr))
 }
 
 func addAlphaFlagIfNeeded(cmd *cli.Command) {
@@ -509,7 +610,10 @@ func addAlphaFlagIfNeeded(cmd *cli.Command) {
 	}
 }
 
-func fatalAlphaIfNeeded(c *cli.Command) {
+// alphaGate refuses to run on macOS and Windows unless --use-alpha=1 (or
+// SYVER_USE_ALPHA/GOSS_USE_ALPHA) is set. It logs why and returns an exit
+// status of 1 for main to exit with.
+func alphaGate(c *cli.Command) error {
 	if runtime.GOOS == "darwin" || runtime.GOOS == "windows" {
 		if c.String("use-alpha") != "1" {
 			// Advertise the SYVER_ name: it is what the docs tell people to
@@ -525,7 +629,8 @@ func fatalAlphaIfNeeded(c *cli.Command) {
 To bypass this and use the binary anyway:
 
 %s`, howto[runtime.GOOS])
-			os.Exit(1)
+			return exitWith(1)
 		}
 	}
+	return nil
 }
