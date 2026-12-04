@@ -127,6 +127,24 @@
   - An error that now goes to stderr is printed without colour, and
     `--color` and `--no-color` now also apply to an error printed before
     the checks run, such as a spec that cannot be read
+- dependencies
+  - `tidwall/gjson` to 1.21.0, behind the `gjson:` matcher. A path written
+    as the literal `!nan` or `!inf` no longer evaluates to a number: `!nan`
+    gives null and `!inf` matches nothing, so a check comparing it with a
+    number now fails. Checks against a JSON body are unchanged, because a
+    body containing NaN or Inf was already rejected as invalid JSON
+  - `shirou/gopsutil` to 4.26.11, which reads processes and listening ports.
+    On linux/s390x, `port:` now reports IPv6 addresses correctly: they were
+    read byte-swapped, so `::1` appeared as `::100:0`, and a socket on an
+    IPv4-mapped address was not listed under `tcp` or `udp`. On macOS,
+    `process:` `user` (and `syver add process`) now reports the real user
+    rather than the effective one, as on Linux; this differs only for a
+    process whose two differ, such as a setuid program. Other platforms are
+    unchanged
+  - `miekg/dns` to 1.1.74 and `moby/sys/mountinfo` to 0.7.4. Their changes
+    are in code Syver does not use (DNSSEC signature checks, and a faster
+    "is this a mount point" test), so `dns:` and `mount:` checks are
+    unchanged
 
 ## 0.22.0 based on krameff/goss v0.6.0 - FIPS 140-3 mode reporting, IPv4 listeners and regex warnings
 
