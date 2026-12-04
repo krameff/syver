@@ -144,15 +144,17 @@ func TestPatternGuard_ExactlyOncePerCommand(t *testing.T) {
 		writeFile(t, spec, mainSpec("  fails:\n    content: a\n    matches: b\n"))
 		read := captureStderr(t)
 
-		var results bytes.Buffer
+		// json prints only the last attempt's document under --retry-timeout;
+		// each earlier attempt is one "Attempt #N" line on the error writer.
+		var progress bytes.Buffer
 		c := warnConfig(t, util.WithSpecFile(spec))
-		c.OutputWriter = &results
+		c.ErrWriter = &progress
 		c.RetryTimeout = 400 * time.Millisecond
 		c.Sleep = 50 * time.Millisecond
 		code, err := Validate(t.Context(), c)
 		require.Error(t, err, "the always-failing check must time out")
 		assert.Equal(t, 3, code)
-		require.GreaterOrEqual(t, strings.Count(results.String(), `"summary"`), 2, "it must have attempted more than once")
+		require.GreaterOrEqual(t, strings.Count(progress.String(), "Attempt #"), 1, "it must have attempted more than once")
 
 		out := read()
 		require.Equal(t, 1, strings.Count(out, sanityLine), out)

@@ -136,6 +136,48 @@ difference: under `serve` the `-l` alias belongs to
     * `pacman`
     * `rpm`
 
+### Exit codes
+
+| Condition | Exit code |
+| --- | --- |
+| All checks pass | 0 |
+| A check fails | 1 (`nagios`: 2; `prometheus`: 0) |
+| `prometheus` cannot write its output | 255 (-1 on Windows) |
+| `--retry-timeout` runs out while checks still fail | 3 (`nagios`: 2) |
+| The spec cannot be read | 78 (`nagios`: 3) |
+| Another error stops `validate` | 1 (`nagios`: 3) |
+| A usage error: unknown flag, bad flag value, bad value in an environment variable, unknown command, unknown `--format` or `--log-level` | 2 |
+| `validate` or `render` interrupted by SIGINT (Ctrl-C, or Ctrl-Break on Windows) | 130 |
+| `validate` or `render` interrupted by SIGTERM | 143 |
+| `serve` stopped by SIGINT or SIGTERM | 0 |
+| An error in `serve`, `render`, `add` or `autoadd` | 1 |
+| macOS or Windows without [`--use-alpha=1`](platforms.md) | 1 |
+
+`prometheus` never retries under `--retry-timeout`, because a failing run
+exits 0, and `discovery` ignores `--retry-timeout`.
+
+A usage error prints the error and a pointer to `--help` on stderr, and
+nothing on stdout. The pointer names the command whose flag was wrong, or
+`syver --help` for a bad environment value or an unknown command:
+
+```console
+$ syver validate --bogus
+Incorrect Usage: flag provided but not defined: -bogus
+Run 'syver validate --help' for usage.
+```
+
+A bad value in an environment variable that sets a global option, such as
+`SYVER_LOGLEVEL`, is reported for every command, `help` included.
+
+An interrupted `validate` keeps the results it has printed, with the
+interrupted checks reported as failed, and adds one
+`Error: interrupted (interrupt signal received)` line, or
+`(terminated signal received)` for SIGTERM. An interrupted `render`, an
+interrupted `validate --format discovery`, and a `validate` interrupted while
+its `discovery:` checks run print only that line. A second signal terminates the process at once, unless
+SIGINT was ignored when syver started, as it is for a background job of a
+non-interactive shell or under `nohup`; SIGTERM still works there.
+
 ## Commands
 
 Commands are the actions syver can run.
@@ -426,7 +468,7 @@ directory can hold it for about 105 seconds.
 :   Endpoint to expose (default: `/healthz`)
 
 `--format <format>`, `-f <format>`
-:   Output format, same as [validate](#validate)
+:   Output format, same as [validate](#validate) except `discovery`
 
 `--format-options <option>`, `-o <option>`
 :   Output format options, same as [validate](#validate). May be given more than once.
@@ -446,6 +488,8 @@ directory can hold it for about 105 seconds.
 `--max-concurrent <num>`
 :   Max number of tests to run concurrently, at least 1. A lower value is
     rejected with an error.
+
+SIGINT or SIGTERM stops `serve` gracefully, and it exits 0.
 
 `--tls-cert <file>`
 :   Serve over HTTPS using this PEM certificate. The file can hold the full
@@ -523,8 +567,17 @@ You can also `Accept: application/json` to get back `application/json`.
     ```
 
 `validate` runs the syver test suite on your server. Prints an rspec-like (by default) output of test results.
-Exits with status 0 on success, non-0 otherwise, except with the `prometheus` and `discovery`
-formats described below.
+The exit status is listed under [Exit codes](#exit-codes).
+
+With `documentation` and `rspecish`, errors and `--retry-timeout` progress
+are printed on stdout with the results. With any other format, stdout holds
+only the result, and errors and `--retry-timeout` progress go to stderr,
+except that `nagios` prints its errors on stdout, where Nagios reads them.
+So with those formats an error loading the spec, whose text can quote spec
+or variable values, is printed on stderr. Log lines (`WARN`, `INFO`,
+`DEBUG`) always go to stderr. Lines on stderr are never coloured; lines on
+stdout follow `--color`/`--no-color` and, when neither is given, whether
+stdout is a terminal.
 
 `--format <format>`, `-f <format>`
 :   Output format. Can be one of:
@@ -550,7 +603,8 @@ formats described below.
       `<properties>` only under `<testsuite>`, reject them, and some CI systems (GitLab
       among them) accept the file but ignore the properties. `json` and `structured`
       carry `meta:` unflattened
-    - `nagios` - Nagios/Sensu compatible output /w exit code 2 for failures
+    - `nagios` - Nagios/Sensu compatible output /w exit code 2 for failures, and 3
+      (UNKNOWN) when the spec cannot be read or another error stops the run
     - `rspecish` **(default)** - Similar to rspec output
     - `tap`
     - `prometheus` - Prometheus compatible output. Exits 0 even when checks fail: the
@@ -604,7 +658,19 @@ as in `syver validate -L DEBUG`.
     that finish quickly, `-r 3s` with the default `--sleep 1s` tries at
     about 0, 1, 2 and 3 seconds, and `-r 3s -s 5s` at about 0 and 3
     seconds. Slower checks push each attempt later, so fewer fit. A run
-    that is still failing exits 3.
+    that is still failing exits 3 (2 with `nagios`).
+
+    With `documentation` and `rspecish`, every attempt's result and a
+    `Retrying in` line between them are printed. With any other format, only
+    the last attempt's result is printed, so the output is one valid
+    document, and each earlier attempt gets one line on stderr:
+
+    ```console
+    Attempt #1: Count: 1, Failed: 1, Skipped: 0. Retrying in 1s (elapsed/timeout time: 0.002s/2s)
+    ```
+
+    `prometheus` exits 0 when checks fail, so it never retries, and
+    `discovery` ignores `--retry-timeout`.
 
     *default: `0`*
 

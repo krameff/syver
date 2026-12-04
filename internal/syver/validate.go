@@ -1,6 +1,7 @@
 package syver
 
 import (
+	"bytes"
 	"context"
 	"fmt"
 	"io"
@@ -176,13 +177,22 @@ func ValidateConfig(ctx context.Context, c *util.Config, syverConfig *SyverConfi
 		return 1, err
 	}
 
-	var ofh io.Writer
-	ofh = os.Stdout
+	var ofh io.Writer = os.Stdout
 	if c.OutputWriter != nil {
 		ofh = c.OutputWriter
 	}
+	var efh io.Writer = os.Stderr
+	if c.ErrWriter != nil {
+		efh = c.ErrWriter
+	}
 
 	retryTimeout := c.RetryTimeout
+	retrying := retryTimeout != 0
+	// The human formats print every attempt and the retry lines between them on
+	// stdout, as they always have. Every other format prints one attempt's
+	// result, and one line per earlier attempt on efh, so stdout stays a single
+	// document.
+	humanProgress := outputs.ProgressToStdout(c.OutputFormat)
 	i := 1
 	startTime := retryNow()
 	for {
@@ -190,23 +200,111 @@ func ValidateConfig(ctx context.Context, c *util.Config, syverConfig *SyverConfi
 		if err != nil {
 			return 1, err
 		}
-		exitCode := outputer.Output(ofh, out, outputConfig)
-		if retryTimeout == 0 || exitCode == 0 {
-			return exitCode, nil
+		w, flush := attemptWriter(c.OutputFormat, retrying, ofh)
+		var counts <-chan attemptCounts
+		if retrying && !humanProgress {
+			out, counts = countResults(out)
+		}
+		exitCode := outputer.Output(w, out, outputConfig)
+		// end publishes the held-back attempt and returns code and err, unless
+		// that write fails: then the run fails, as an unbuffered write failure
+		// would.
+		end := func(code int, err error) (int, error) {
+			if ferr := flush(); ferr != nil {
+				return writeFailureCode(c.OutputFormat), fmt.Errorf("writing output: %w", ferr)
+			}
+			return code, err
+		}
+		if !retrying || exitCode == 0 {
+			return end(exitCode, nil)
+		}
+		// Interrupted while this attempt ran: its result is the one to keep, and
+		// no retry line, in any format, may promise an attempt that will not
+		// happen.
+		if err := ctx.Err(); err != nil {
+			return end(3, err)
 		}
 		elapsed := retryNow().Sub(startTime)
 		sleep, retry := nextRetrySleepFn(elapsed, c.Sleep, retryTimeout)
 		if !retry {
-			return 3, fmt.Errorf("timeout of %s reached before tests entered a passing state", retryTimeout)
+			return end(3, fmt.Errorf("timeout of %s reached before tests entered a passing state", retryTimeout))
 		}
-		color.Red("%s\n\n\n", retryLine(sleep, elapsed, retryTimeout))
+		if humanProgress {
+			_, _ = color.New(color.FgRed).Fprintf(ofh, "%s\n\n\n", retryLine(sleep, elapsed, retryTimeout))
+		} else {
+			n := <-counts
+			fmt.Fprintf(efh, "Attempt #%d: Count: %d, Failed: %d, Skipped: %d. %s\n",
+				i, n.count, n.failed, n.skipped, retryLine(sleep, elapsed, retryTimeout))
+		}
 		sys = system.New(c.PackageManager)
 		if err := retrySleep(ctx, sleep); err != nil {
-			return 3, err
+			// The attempt just held back is the last one that completed.
+			return end(3, err)
 		}
 		i++
-		fmt.Printf("Attempt #%d:\n", i)
+		if humanProgress {
+			fmt.Fprintf(ofh, "Attempt #%d:\n", i)
+		}
 	}
+}
+
+// attemptWriter returns where one validate attempt renders its result, and a
+// flush that publishes it and reports a failed write. Without --retry-timeout,
+// and for the formats that print every attempt (ProgressToStdout), that is out
+// itself and the flush does nothing, so output streams exactly as before.
+// Otherwise the attempt renders into a buffer, and only the attempt the loop
+// ends on is flushed to out. Every format buffered here reads its whole result
+// before writing, so holding the output back changes no timing.
+func attemptWriter(format string, retry bool, out io.Writer) (io.Writer, func() error) {
+	if !retry || outputs.ProgressToStdout(format) {
+		return out, func() error { return nil }
+	}
+	var buf bytes.Buffer
+	return &buf, func() error {
+		_, err := buf.WriteTo(out)
+		return err
+	}
+}
+
+// writeFailureCode is the exit code for a result that could not be written:
+// -1 for prometheus, which is what its own failed write returns, and 1 for
+// every other format.
+func writeFailureCode(format string) int {
+	if format == "prometheus" {
+		return -1
+	}
+	return 1
+}
+
+// attemptCounts is the tally of one attempt, for its line on stderr.
+type attemptCounts struct {
+	count, failed, skipped int
+}
+
+// countResults passes results through unchanged and, once in is drained,
+// sends their tally on the returned channel. The tally is counted from the
+// results, not parsed back out of the rendered document.
+func countResults(in <-chan []resource.TestResult) (<-chan []resource.TestResult, <-chan attemptCounts) {
+	out := make(chan []resource.TestResult)
+	done := make(chan attemptCounts, 1)
+	go func() {
+		var n attemptCounts
+		for group := range in {
+			for _, r := range group {
+				n.count++
+				switch r.Result {
+				case resource.FAIL:
+					n.failed++
+				case resource.SKIP:
+					n.skipped++
+				}
+			}
+			out <- group
+		}
+		close(out)
+		done <- n
+	}()
+	return out, done
 }
 
 // nextRetrySleep decides, after a failed attempt, whether validate -r tries
@@ -256,6 +354,11 @@ func validateDiscoveryConfig(ctx context.Context, c *util.Config, syverConfig *S
 	discovered, err := validateDiscovery(ctx, sys, *syverConfig, c.MaxConcurrent)
 	if err != nil {
 		return 1, err
+	}
+	// Interrupted: a check cut short reads as not discovered, so the registers
+	// would be wrong. Print nothing.
+	if err := ctx.Err(); err != nil {
+		return 1, fmt.Errorf("discovery interrupted: %w", err)
 	}
 
 	var ofh io.Writer = os.Stdout

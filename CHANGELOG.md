@@ -88,6 +88,45 @@
     If any check fails, nothing is installed
   - `syver`, `dsyver` and `dgoss` are now always installed with mode
     `0755`, whatever the umask
+- Clean output streams and exit codes
+  - With `json`, `structured`, `junit`, `tap`, `prometheus`, `silent` and
+    `discovery`, stdout now holds only the result. Errors, such as a spec
+    that cannot be read, go to stderr. Audit scripts that keep only stdout
+    now show the error on screen instead of in their output file
+  - `validate --retry-timeout` with `json`, `structured`, `junit`, `tap`,
+    `nagios` and `silent` prints only the last attempt's result, so the
+    output is one valid document, and reports each earlier attempt in one
+    line on stderr. `documentation` and `rspecish` are unchanged. Under
+    `--retry-timeout`, a result that cannot be written now fails the run:
+    255 with `prometheus` (as without `--retry-timeout`), 1 with the other
+    formats
+  - `nagios` under `--retry-timeout` prints one status line, from the last
+    attempt. A spec that cannot be read or another error exits 3 (UNKNOWN)
+    instead of 78 or 1, and a retry that runs out of time exits 2
+    (CRITICAL), matching its status line
+  - An interrupted `validate` or `render` exits 130 (Ctrl-C, SIGINT) or 143
+    (SIGTERM) again, as it did before 0.9.0, and prints one
+    `Error: interrupted` line. This fixes a regression in 0.9.0, which made
+    Ctrl-C stop running commands. Since then an interrupted `validate`
+    reported the stopped checks as failed and exited as a failed run (1, 2
+    with `nagios`, 0 with `prometheus`), or 3 while waiting to retry; an
+    interrupt while `discovery:` checks ran could exit 0, reporting
+    `Count: 0`, and `--format discovery` printed the cut-short checks as not
+    discovered and exited 0; an interrupted `render` printed the spec with
+    its discovery cut short and exited 0. An interrupted `render`, an
+    interrupted `--format discovery`, and a `validate` interrupted while its
+    `discovery:` checks run now print no result, only the error line.
+    `syver serve` still exits 0 when stopped
+  - A mistyped flag, bad flag value or unknown command exits 2 instead of 1
+    or 3, prints the error once on stderr with a pointer to `--help`, and no
+    longer prints the help text. An unknown `--format` or `--log-level` is
+    now one of these, reported before anything runs. A bad `SYVER_LOGLEVEL`
+    or `GOSS_LOGLEVEL` now stops every command, `help` included, as a bad
+    `SYVER_VARS_INLINE` already did. `serve --help` no longer lists
+    `discovery`, which `serve` cannot use
+  - An error that now goes to stderr is printed without colour, and
+    `--color` and `--no-color` now also apply to an error printed before
+    the checks run, such as a spec that cannot be read
 
 ## 0.22.0 based on krameff/goss v0.6.0 - FIPS 140-3 mode reporting, IPv4 listeners and regex warnings
 
