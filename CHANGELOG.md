@@ -145,6 +145,14 @@
     are in code Syver does not use (DNSSEC signature checks, and a faster
     "is this a mount point" test), so `dns:` and `mount:` checks are
     unchanged
+- `process` checks that name the same program
+  - On Linux, `process` entries that name the same program through `comm:`
+    shared a single in-memory copy of its details, so two of them reading
+    `status` or `user` at the same moment could corrupt it. A `user` check
+    could then see an empty user, or `root` for a process not running as
+    root, and pass or fail wrongly; a test reproduces both. Each check now
+    reads its own copy, and results are what the entries give when run one
+    at a time. Only Linux was affected
 
 ## 0.22.0 based on krameff/goss v0.6.0 - FIPS 140-3 mode reporting, IPv4 listeners and regex warnings
 
