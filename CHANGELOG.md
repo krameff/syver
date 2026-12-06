@@ -153,6 +153,16 @@
     root, and pass or fail wrongly; a test reproduces both. Each check now
     reads its own copy, and results are what the entries give when run one
     at a time. Only Linux was affected
+- release pipeline
+  - The release signing keys are now available only to the job that signs a
+    release, and that job runs only for a release tag and after the
+    maintainer approves it
+  - The release build now uses fixed versions of GoReleaser, the QEMU
+    emulator image and the BuildKit image, instead of whatever was newest
+    when the release ran
+  - Releases from this one on are immutable on GitHub: once published, their
+    files and tag cannot be changed. Earlier releases are not affected
+  - Nothing in the released binaries, packages or images changes
 
 ## 0.22.0 based on krameff/goss v0.6.0 - FIPS 140-3 mode reporting, IPv4 listeners and regex warnings
 
