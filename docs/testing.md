@@ -248,6 +248,7 @@ which green they are looking at.
 | `TestServeCacheNegotiatingContent` | `serve_test.go` | Serve cache + negotiation |
 | `Test_varsFromString` | `store_test.go` | Inline vars parsing |
 | `Test_loadVars` | `store_test.go` | Vars file merge |
+| `TestProcessEntriesSharingAProgramDoNotRace` | `process_race_test.go` | Eight `process` entries naming the test binary through `comm:`, run on concurrent workers: every check succeeds, and under `-race` no shared process object is written |
 
 ### Package `matchers`
 
@@ -305,6 +306,8 @@ which green they are looking at.
 | `TestDefProcessStatus` | `process_test.go` | `status` aggregation/dedup across pids |
 | `TestDefProcessUser` | `process_test.go` | `user` aggregation/dedup across pids |
 | `TestDefProcessPids` | `process_test.go` | `Pids()` returns all matching pids |
+| `TestPrivateProcessReadsOwnUser` | `process_private_read_test.go` | `user` of the test's own process, read by PID alone through the real seams, contains the current user (every OS) |
+| `TestProcessReadsAfterExitKeepTheirSemantics` | `process_private_read_test.go` | A matching process that exits after the snapshot: still `running`, skipped by `status`/`user`, which fail only when every match is gone (Linux) |
 | `TestGetPorts` | `port_test.go` | Port snapshot (gopsutil), per-protocol error isolation |
 | `TestDefPortListening` | `port_test.go` | `listening` lookup, found/not-found/error |
 | `TestDefPortIP` | `port_test.go` | `IP()` returns all bound IPs |

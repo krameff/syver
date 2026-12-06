@@ -149,16 +149,35 @@ func collectPerProcess(procs []*process.Process, attr string, read func(*process
 // always do real /proc I/O, so they can't be faked once constructed).
 var listProcesses = process.Processes
 
+// processName calls gopsutil on a snapshot *process.Process, which on Linux
+// writes the receiver's fields. That is safe because GetProcs calls it on the
+// fresh objects listProcesses has just returned, which nothing else holds
+// until GetProcs returns its map. Once the map is handed out, nothing may call
+// a gopsutil method on its pointers: Pids reads only proc.Pid, which gopsutil
+// never writes after construction, and processStatus and processUser below
+// read through a private copy.
 var processName = func(p *process.Process) (string, error) {
 	return p.Name()
 }
 
+// processStatus and processUser read through a Process built from the PID
+// alone, never through the snapshot's. On Linux gopsutil's Status and
+// Username re-read /proc/PID/status into the receiver's fields without a
+// lock, and the snapshot hands the same *process.Process to every check on
+// every worker, so two entries naming one program (two keys, or comm:) wrote
+// the same struct at once. Both methods use only the PID on every platform
+// gopsutil implements.
 var processStatus = func(p *process.Process) ([]string, error) {
-	return p.Status()
+	return privateProcess(p).Status()
 }
 
 var processUser = func(p *process.Process) (string, error) {
-	return p.Username()
+	return privateProcess(p).Username()
+}
+
+// privateProcess returns a Process for p's PID that no other goroutine holds.
+func privateProcess(p *process.Process) *process.Process {
+	return &process.Process{Pid: p.Pid}
 }
 
 func GetProcs() (map[string][]*process.Process, error) {

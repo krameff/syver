@@ -1137,8 +1137,19 @@ process:
 !!! note
     `status` and `user` are aggregated across every PID matching this
     executable, so a `chrome` entry backed by several processes reports the
-    distinct set of states/owners seen, not just one of them. `status` values
-    are one of `running`, `sleep`, `stop`, `idle`, `wait`, `lock`, `zombie`.
+    distinct set of states/owners seen, not just one of them.
+
+!!! note
+    The `status` values depend on the platform:
+
+    * Linux and macOS: `running`, `sleep`, `blocked` (uninterruptible sleep,
+      usually waiting on I/O), `stop`, `idle` or `zombie`. On Linux any other
+      state, such as a dead or parked task, reads as an empty string.
+    * FreeBSD: `running`, `sleep`, `stop`, `idle`, `wait`, `lock` or `zombie`.
+    * OpenBSD: `running`, `sleep`, `stop` or `zombie`. A process that is
+      runnable but not on a CPU at that moment reads as an empty string.
+    * Windows reports no process status, so a `status` check fails there with
+      an error.
 
 !!! note
     This check is inspecting the name of the binary, not the name of the process.
