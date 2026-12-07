@@ -97,7 +97,7 @@ func AddResource(fileName string, syverConfig SyverConfig, resourceName, key str
 	if err != nil {
 		return err
 	}
-	if err := resource.UpsertLive(acc.Field(&syverConfig), built); err != nil {
+	if err := resource.UpsertLive(acc.Field(&syverConfig), built, addEncoding()); err != nil {
 		return err
 	}
 
@@ -105,6 +105,17 @@ func AddResource(fileName string, syverConfig SyverConfig, resourceName, key str
 	resourcePrint(fileName, res, config.AnnounceToCLI)
 
 	return nil
+}
+
+// addEncoding is the format WriteJSON is about to write the spec in, as
+// resource.UpsertLive and AppendSysResourceIfExists need it to escape what
+// they record. addResources and AutoAddResources set outStoreFormat from the
+// file name before anything is built.
+func addEncoding() resource.AddEncoding {
+	if outStoreFormat == JSON {
+		return resource.AddJSON
+	}
+	return resource.AddYAML
 }
 
 // AutoAddResources is a simple wrapper to add multiple resources
@@ -181,9 +192,9 @@ func quoteList(items []string) string {
 // resource type, so there's no shared non-generic Go interface to call it
 // through directly, the same reason add.go's own dispatch above needs
 // UpsertLive instead of a common method signature.
-func appendIfExistsGeneric(field any, key string, sys *system.System) (resource.ResourceRead, bool, error) {
+func appendIfExistsGeneric(field any, key string, sys *system.System, enc resource.AddEncoding) (resource.ResourceRead, bool, error) {
 	method := reflect.ValueOf(field).Elem().MethodByName("AppendSysResourceIfExists")
-	results := method.Call([]reflect.Value{reflect.ValueOf(key), reflect.ValueOf(sys)})
+	results := method.Call([]reflect.Value{reflect.ValueOf(key), reflect.ValueOf(sys), reflect.ValueOf(enc)})
 	ok := results[2].Bool()
 	if errI := results[3].Interface(); errI != nil {
 		return nil, ok, errI.(error)
@@ -201,6 +212,7 @@ func AutoAddResource(fileName string, syverConfig SyverConfig, key string, c *ut
 // autoAddResource is AutoAddResource that also reports whether key matched
 // any resource type.
 func autoAddResource(fileName string, syverConfig SyverConfig, key string, c *util.Config, sys *system.System) (found bool, err error) {
+	enc := addEncoding()
 	for _, desc := range resource.AutoAddDescriptors() {
 		switch desc.Key {
 		case "file":
@@ -209,7 +221,7 @@ func autoAddResource(fileName string, syverConfig SyverConfig, key string, c *ut
 			if !strings.Contains(key, "/") {
 				continue
 			}
-			res, _, ok, err := syverConfig.Files.AppendSysResourceIfExists(key, sys)
+			res, _, ok, err := syverConfig.Files.AppendSysResourceIfExists(key, sys, enc)
 			if err != nil {
 				return found, err
 			}
@@ -221,7 +233,7 @@ func autoAddResource(fileName string, syverConfig SyverConfig, key string, c *ut
 		case "process":
 			// Special-cased per §4.6: on a match, also fans out to every
 			// listening port owned by that process's PIDs.
-			res, sysres, ok, err := syverConfig.Processes.AppendSysResourceIfExists(key, sys)
+			res, sysres, ok, err := syverConfig.Processes.AppendSysResourceIfExists(key, sys, enc)
 			if err != nil {
 				return found, err
 			}
@@ -239,7 +251,7 @@ func autoAddResource(fileName string, syverConfig SyverConfig, key string, c *ut
 				for port, entries := range ports {
 					for _, entry := range entries {
 						if entry.Pid == int32(pid) {
-							if res, _, ok, err := syverConfig.Ports.AppendSysResourceIfExists(port, sys); err != nil {
+							if res, _, ok, err := syverConfig.Ports.AppendSysResourceIfExists(port, sys, enc); err != nil {
 								return found, err
 							} else if ok {
 								resourcePrint(fileName, res, c.AnnounceToCLI)
@@ -251,7 +263,7 @@ func autoAddResource(fileName string, syverConfig SyverConfig, key string, c *ut
 
 		default:
 			field := configAccessors[desc.Key].Field(&syverConfig)
-			res, ok, err := appendIfExistsGeneric(field, key, sys)
+			res, ok, err := appendIfExistsGeneric(field, key, sys, enc)
 			if err != nil {
 				return found, err
 			}

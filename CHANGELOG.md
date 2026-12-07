@@ -163,6 +163,25 @@
   - Releases from this one on are immutable on GitHub: once published, their
     files and tag cannot be changed. Earlier releases are not affected
   - Nothing in the released binaries, packages or images changes
+- `syver add` output is checked as written
+  - `syver add` and `syver autoadd` now write any `{{` they record from the
+    host, in a value or a resource name, as `` {{`{{`}} ``, which renders back
+    to `{{`. Before, a `{{` in a symlink target, a line of command output, a
+    mount source, a DNS record, a registry value or a package name was run as
+    a template the next time the spec was validated, rendered or served. Such
+    a template could read files and environment variables into the output, or
+    rewrite the checks after it so they were skipped and the run passed.
+    `syver render` output piped into `syver validate`, as `dcsyver` does, is
+    rendered twice, so a `{{` in it still runs; validate the spec file
+    directly. Specs written by earlier releases are not changed. To check
+    one, look for `{{` you did not write on purpose (`grep -n '{{' <spec>`);
+    run `syver add` again to rewrite an entry whose value holds it, and
+    delete by hand any entry whose name holds it, then add it again
+  - A spec that holds more than one YAML document after its templates are
+    rendered is now refused, naming the file and line. Syver only ever read
+    the first document, so the checks in the rest were ignored without a
+    warning. A `---` at the start of a file and an empty document at the end
+    are still accepted
 
 ## 0.22.0 based on krameff/goss v0.6.0 - FIPS 140-3 mode reporting, IPv4 listeners and regex warnings
 

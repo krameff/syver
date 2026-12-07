@@ -100,6 +100,22 @@ If you want to keep your tests in separate files, the best way to obtain a singl
 file is to create a main goss file that includes the others with the [gossfile](#gossfile) directive
 and then [render](cli.md#render) it.
 
+### One YAML document per file
+
+A gossfile is a single YAML document. A `---` at the start of the file, and an
+empty document at the end (a trailing `---`, or `---` followed only by
+comments), are fine. A second document that holds anything is an error naming
+the file and the line it starts on, and none of the spec's checks run: Syver
+reads only the first document, and earlier releases ignored the rest without a
+warning. `validate`, `render` and `serve` check the spec after its
+[templates](#templates) are rendered, so a template that outputs a `---` line
+counts too; the line number then counts the rendered text, which
+`syver render --debug` shows. The check applies to every spec file Syver reads,
+including [gossfile](#gossfile) includes, a `--discover` file and a spec read
+from stdin, and to `syver add` and `syver autoadd`, which leave such a file as
+it was. A spec read as JSON is unaffected: JSON already refuses anything after
+the first value.
+
 ### Schema
 
 A [Json draft 7 schema](https://github.com/json-schema-org/json-schema-spec/blob/draft-07/schema.json)
@@ -2143,6 +2159,46 @@ Available functions:
     template error naming the line. A check that silently renders nothing is
     worse than one that stops, so the stricter behaviour is deliberate.
 
+### Template output is YAML
+
+What a template writes becomes part of the spec's YAML text before the spec is
+read, so it has to be valid YAML where it lands. A value that can hold quotes,
+colons, `#` or line breaks can change the structure of the spec around it, for
+example by adding a key or ending a value early. That applies to output from
+`glob`, `readFile`, `.Env` and `getEnv`, and to vars, including vars generated
+from a host inventory such as `--vars <(ohai)` or `--vars <(facter -j)`, which
+carry text such as user and mount details. Pass such a value through `toJson`,
+which writes it as a quoted string that YAML reads back as exactly that text:
+
+```yaml+jinja
+file:
+{{- range glob "/etc/cron.d/*" }}
+  {{ . | toJson }}:
+    exists: true
+{{- end }}
+```
+
+A spec that declares [`syver-version:`](#making-unknown-keys-an-error) makes an
+unexpected top-level key an error instead of a warning, so output that adds
+one stops the run.
+
+### Writing a literal `{{`
+
+To write the text `{{` itself, for example to check a file that holds Jinja or
+Go template syntax, write `` {{`{{`}} ``: a template action whose output is
+`{{`. Only `{{` needs it, because `}}` outside an action is plain text.
+
+```yaml+jinja
+file:
+  /etc/app/motd.j2:
+    exists: true
+    contents:
+    - "{{`{{`}} ansible_hostname }}"
+```
+
+This is how [`syver add`](cli.md#add) and `syver autoadd` write a `{{` they
+record from the host.
+
 ### `glob`
 
 `glob` returns the paths matching each pattern it is given, merged, sorted and
@@ -2178,7 +2234,7 @@ To skip names starting with a dot, test each result with Sprout's `base` and
 file:
 {{- range glob "/etc/cron.d/*" }}
 {{- if not (hasPrefix "." (base .)) }}
-  {{ . }}:
+  {{ . | toJson }}:
     exists: true
 {{- end }}
 {{- end }}
@@ -2258,7 +2314,7 @@ Using `glob` to check every file a pattern finds, plus one fixed path.
 ```yaml+jinja
 file:
 {{- range glob "/etc/cron.d/*" "/etc/crontab" }}
-  {{ . }}:
+  {{ . | toJson }}:
     exists: true
     owner: root
     group: root

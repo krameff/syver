@@ -40,17 +40,24 @@ type ResourceMap[T any, ST any, PT interface {
 
 // AppendSysResource builds a fresh T from live system state and stores it,
 // preserving Title/Meta from any existing entry under the same ID -- same
-// contract as the old generated method.
-func (r ResourceMap[T, ST, PT]) AppendSysResource(sr string, sys *system.System, config util.Config) (PT, error) {
+// contract as the old generated method. Every "{{" it records is escaped for
+// enc (escapeAddedResource). Only tests call it: `syver add` stores through
+// UpsertLive and `syver autoadd` through AppendSysResourceIfExists.
+func (r ResourceMap[T, ST, PT]) AppendSysResource(sr string, sys *system.System, config util.Config, enc AddEncoding) (PT, error) {
 	var t T
 	res := PT(&t)
 	if _, err := res.fromSystem(sys, sr, config); err != nil {
 		return nil, err
 	}
+	// Escape before the ID is read: the key of an entry an earlier add wrote
+	// is in escaped form (add reads the file raw), so the lookup below must
+	// use the escaped key to find it. And before the merge: what is copied
+	// from the old entry is the author's own text and must not be escaped.
+	escapeAddedResource(res, enc)
 	id := res.ID()
 	if old, ok := r[id]; ok {
 		copyTitleMeta(res, PT(old))
-		readdOver(res, PT(old))
+		readdOver(res, PT(old), enc)
 	}
 	r[id] = res
 	return res, nil
@@ -81,8 +88,8 @@ func isExpectedAbsence(err error) bool {
 // AppendSysResourceIfExists is AppendSysResource, but only stores the result
 // if the underlying system resource actually exists -- used by `syver
 // autoadd`. The bool return reports whether it existed (and was therefore
-// stored).
-func (r ResourceMap[T, ST, PT]) AppendSysResourceIfExists(sr string, sys *system.System) (PT, ST, bool, error) {
+// stored). Every "{{" it records is escaped for enc (escapeAddedResource).
+func (r ResourceMap[T, ST, PT]) AppendSysResourceIfExists(sr string, sys *system.System, enc AddEncoding) (PT, ST, bool, error) {
 	var t T
 	res := PT(&t)
 	sysRes, err := res.fromSystem(sys, sr, util.Config{})
@@ -122,6 +129,11 @@ func (r ResourceMap[T, ST, PT]) AppendSysResourceIfExists(sr string, sys *system
 	if !exists {
 		return res, sysRes, false, nil
 	}
+	// Escape before the ID is read and before the merge, as in
+	// AppendSysResource. sysRes is the system's own value and is not
+	// touched, so a caller reading it (the process-to-port fan-out reads its
+	// PIDs) sees the host as it is.
+	escapeAddedResource(res, enc)
 	id := res.ID()
 	if old, ok := r[id]; ok {
 		copyTitleMeta(res, PT(old))
@@ -204,14 +216,19 @@ func copyTitleMeta(dst, src any) {
 
 // readder is implemented by a type that keeps more than Title and Meta from
 // the entry it replaces when `syver add` runs over an existing ID.
+//
+// readd runs after res was escaped (escapeAddedResource), and what it copies
+// from old is the author's text, which it must not escape. A readd that
+// rebuilds a field from the host must pass the rebuilt value through esc,
+// which escapes it for the spec's format, or the field is written unescaped.
 type readder interface {
-	readd(old any)
+	readd(old any, esc func(any) any)
 }
 
 // readdOver lets res carry over what it keeps from old, after copyTitleMeta.
-func readdOver(res, old any) {
+func readdOver(res, old any, enc AddEncoding) {
 	if r, ok := res.(readder); ok {
-		r.readd(old)
+		r.readd(old, func(v any) any { return escapeAny(v, enc) })
 	}
 }
 
@@ -227,7 +244,10 @@ func readdOver(res, old any) {
 // internal/syver to find out -- see FEAT-007 G1). It gets a freshly-built
 // Resource from Descriptor.AppendSys instead, and needs a generic way to
 // store it in whichever live field the accessor table points at.
-func UpsertLive(field any, res Resource) error {
+//
+// res must be freshly built from the host: every "{{" it records is escaped
+// for enc here (escapeAddedResource), exactly once.
+func UpsertLive(field any, res Resource, enc AddEncoding) error {
 	rr, ok := res.(ResourceRead)
 	if !ok {
 		return fmt.Errorf("resource %T does not implement ResourceRead", res)
@@ -236,12 +256,18 @@ func UpsertLive(field any, res Resource) error {
 	if fv.Kind() != reflect.Pointer || fv.Elem().Kind() != reflect.Map {
 		return fmt.Errorf("UpsertLive: field must be a pointer to a resource map, got %T", field)
 	}
+	// Escape before the ID is read: the key of an entry an earlier add wrote
+	// is in escaped form (add reads the file raw), so the lookup below must
+	// use the escaped key to find it. And before the merge: what
+	// copyTitleMeta and readdOver copy from the old entry is the author's own
+	// text and must not be escaped.
+	escapeAddedResource(res, enc)
 	mv := fv.Elem()
 	keyV := reflect.ValueOf(rr.ID())
 	resV := reflect.ValueOf(res)
 	if old := mv.MapIndex(keyV); old.IsValid() {
 		copyTitleMeta(res, old.Interface())
-		readdOver(res, old.Interface())
+		readdOver(res, old.Interface(), enc)
 	}
 	mv.SetMapIndex(keyV, resV)
 	return nil
