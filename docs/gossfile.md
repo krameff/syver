@@ -1428,7 +1428,7 @@ Each pattern is checked against the attribute output, the type of patterns are:
 
     A plain path such as `/etc/passwd` never warns. The warning changes no
     result and no exit code, `-L ERROR` hides it, and it is logged once per
-    command, so a `render | validate` pipeline, as `dcsyver` runs, shows it
+    command, so `syver render` piped into `syver -g - validate` shows it
     twice.
 
 !!! example
@@ -2246,7 +2246,8 @@ is inside the container. Under `syver serve` the spec renders once, at
 startup, so the list is fixed for as long as `serve` runs: a file added
 later is not checked until `serve` restarts. If you use `syver render`
 and run the output on another host, the paths are those of the host
-that rendered it.
+that rendered it; read [`render`](cli.md#render) before piping its output
+into `validate`.
 
 !!! note "Windows"
     `\` is the path separator, so it is not an escape character and a
