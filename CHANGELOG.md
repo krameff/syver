@@ -163,6 +163,15 @@
   - Releases from this one on are immutable on GitHub: once published, their
     files and tag cannot be changed. Earlier releases are not affected
   - Nothing in the released binaries, packages or images changes
+- Stopping a `command` check on macOS
+  - On macOS, stopping a running `command` check, by Ctrl-C, SIGTERM,
+    stopping `syver serve` or the check's own `timeout`, could rarely leave
+    one process the check had started still running, and Syver then took
+    up to one more `timeout` (10 seconds by default) to finish. This
+    happened when the stop landed while the check's shell was starting that
+    process. Syver now repeats the kill, for up to a second, until every
+    process the check started has gone. The same applies to the other
+    commands Syver runs while checking. Linux was not affected
 
 ## 0.22.0 based on krameff/goss v0.6.0 - FIPS 140-3 mode reporting, IPv4 listeners and regex warnings
 
