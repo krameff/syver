@@ -12,9 +12,13 @@ on:
       - "v[0-9]*"
   workflow_dispatch:
 
+# Every run of this workflow shares one group. A newer run waits behind the
+# running one, and replaces any run already waiting behind it. A new run never
+# cancels one that is running, including one waiting for approval or part way
+# through publishing.
 concurrency:
   group: releaser
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
   # Gate. The release path was previously ungated: this workflow fires on a TAG
@@ -25,6 +29,10 @@ jobs:
   # whose scan failed or never ran. Signing keys and packages: write are handed
   # out in `build` below, so this runs first and that job `needs:` it.
   gate:
+    # Releases are cut from tags only. A workflow_dispatch on a branch skips
+    # this job, and with it `build`, instead of running the gate for a build
+    # the release environment would refuse.
+    if: github.ref_type == 'tag'
     runs-on: ubuntu-latest
 
     permissions:
@@ -85,6 +93,12 @@ jobs:
   build:
     needs: [gate]
     runs-on: ubuntu-latest
+    # The signing keys are secrets of the `release` environment, not of the
+    # repository. Only v* tags may deploy to it, and each run waits for the
+    # maintainer's approval before this job starts. This is the only job that
+    # references it; `gate` stays outside so approval is asked for only once
+    # the gate has passed.
+    environment: release
 
     permissions:
       contents: write
@@ -104,15 +118,27 @@ jobs:
           check-latest: true
           cache: true
 
+      # The action's default emulator image is a moving `latest` tag, and it
+      # runs that image with --privileged. Pinned by digest instead; every
+      # setup-qemu-action step in these workflows uses the same image.
+      # cache-image is off here so this job always pulls by digest rather
+      # than loading a cached copy of the image.
       - name: Set up QEMU (for ARM64)
         uses: docker/setup-qemu-action@v4.4.0
         with:
           platforms: arm64
+          image: docker.io/tonistiigi/binfmt:qemu-v10.2.3@sha256:400a4873b838d1b89194d982c45e5fb3cda4593fbfd7e08a02e76b03b21166f0
+          cache-image: false
 
+      # buildx's docker-container driver otherwise starts the moving
+      # moby/buildkit:buildx-stable-1 image, as a privileged container that
+      # runs for the rest of this job. Pinned by digest; docker-syver.yaml
+      # uses the same image.
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v4.4.1
         with:
           platforms: linux/amd64,linux/arm64
+          driver-opts: image=moby/buildkit:v0.35.1@sha256:baf6138eb8c37644800c7c913fba051e840ebb9ba13eaf92d92ef9a1712d0b4c
 
       - uses: docker/login-action@v4.8.0
         with:
@@ -162,8 +188,8 @@ jobs:
 
             if [ -z "$imported" ]; then
               echo "::error::No GPG key was imported for $file. Check that the" \
-                   "${secret}_PRIVATE_KEY and ${secret}_PASSPHRASE repository" \
-                   "secrets are set."
+                   "${secret}_PRIVATE_KEY and ${secret}_PASSPHRASE secrets are" \
+                   "set in the release environment."
               exit 1
             fi
 
@@ -217,10 +243,9 @@ jobs:
       # goreleaser's `sboms:` block shells out to syft and does not ship it.
       # This step sits BEFORE the release for the same reason the GPG probe
       # above does: without it the release builds every binary, signs the
-      # checksums, and only then fails at the SBOM stage. Pinned to a release
-      # commit sha, matching how every other third-party action here is pinned,
-      # so an upstream change cannot turn a tag push red with no repository
-      # change -- the rule the Trivy installer comment in golangci.yaml states.
+      # checksums, and only then fails at the SBOM stage. Pinned by its release
+      # tag, which actions.lock fixes to a commit, so an upstream change cannot
+      # turn a tag push red with no repository change.
       - name: Install syft (SBOM generator for goreleaser)
         uses: anchore/sbom-action/download-syft@v0.24.4
 
@@ -230,11 +255,16 @@ jobs:
           command -v syft
           syft --version
 
+      # An exact release, because this binary runs with the signing keys
+      # loaded. goreleaser's GitHub releases are immutable, so the version
+      # fixes the content. Dependabot updates `uses:` lines, not this input,
+      # so bump it deliberately, and keep docker-syver.yaml on the same
+      # version.
       - name: Run GoReleaser
         uses: goreleaser/goreleaser-action@v7.3.0
         with:
           distribution: goreleaser
-          version: "~> v2"
+          version: v2.20.3
           args: release --clean
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

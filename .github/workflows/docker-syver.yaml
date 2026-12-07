@@ -63,11 +63,17 @@ jobs:
           check-latest: true
           cache: true
 
+      # The emulator and BuildKit images are pinned by digest, to the same
+      # images release.yaml uses; see the comments there.
       - name: Set up QEMU
         uses: docker/setup-qemu-action@v4.4.0
+        with:
+          image: docker.io/tonistiigi/binfmt:qemu-v10.2.3@sha256:400a4873b838d1b89194d982c45e5fb3cda4593fbfd7e08a02e76b03b21166f0
 
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v4.4.1
+        with:
+          driver-opts: image=moby/buildkit:v0.35.1@sha256:baf6138eb8c37644800c7c913fba051e840ebb9ba13eaf92d92ef9a1712d0b4c
 
       - name: Login to GHCR
         uses: docker/login-action@v4.8.0
@@ -96,11 +102,12 @@ jobs:
           # server validation". Settled 2026-09-19.
           DOCKER_METADATA_ANNOTATIONS_LEVELS: index,manifest
 
+      # The same exact goreleaser release as release.yaml; bump both together.
       - name: Build syver binaries
         uses: goreleaser/goreleaser-action@v7.3.0
         with:
           distribution: goreleaser
-          version: "~> v2"
+          version: v2.20.3
           args: build --clean --snapshot
         env:
           GITHUB_REPOSITORY_OWNER: ${{ github.repository_owner }}
