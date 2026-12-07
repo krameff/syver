@@ -6,6 +6,18 @@ package util
 import (
 	"os/exec"
 	"syscall"
+	"time"
+)
+
+// killGroup is syscall.Kill. It is a variable so that a test can make the
+// first group kill miss a member, as darwin's can for a child still inside
+// fork().
+var killGroup = syscall.Kill
+
+// The re-kill schedule after the first group kill: at most a second in all.
+var (
+	rekillInterval = 25 * time.Millisecond
+	rekillAttempts = 40
 )
 
 // configureProcessGroup puts the child into its own process group and makes
@@ -16,7 +28,9 @@ import (
 // thing that actually hangs is the shell's own child. exec.CommandContext's
 // default cancel kills the shell alone, which leaves that child running and
 // reparented to init -- measurably so: a `sleep 300` behind a 1.5s timeout
-// survived the run until this was added.
+// survived the run until this was added. The kill is repeated for a short
+// while, because on darwin one group kill can miss a child that is being
+// forked; see rekillGroup.
 //
 // KNOWN LIMITATION, verified rather than assumed: this reaches the group, and a
 // process that has left the group is out of reach. setsid, nohup and most
@@ -41,8 +55,41 @@ func configureProcessGroup(cmd *exec.Cmd) {
 		if cmd.Process == nil {
 			return nil
 		}
-		// Negative pid addresses the whole process group.
-		return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
+		// Negative pid addresses the whole process group. killGroup is read
+		// once, here, and handed to the goroutine, so the goroutine never
+		// reads the variable a test may be restoring.
+		pgid, kill := cmd.Process.Pid, killGroup
+		err := kill(-pgid, syscall.SIGKILL)
+		if err == nil {
+			go rekillGroup(kill, pgid)
+		}
+		// The first kill's result, as before: exec reports it from Wait.
+		return err
+	}
+}
+
+// rekillGroup repeats the group SIGKILL until the group has no live member.
+//
+// One kill is not always enough on darwin. A child still inside fork() is
+// already in the group but cannot be referenced yet, so the group kill skips
+// it without an error, and its parent, the shell, dies only once fork returns.
+// The new child then runs on as an orphan holding the command's stdout and
+// stderr, and Wait blocks for the whole WaitDelay (the command's timeout).
+// By the time the shell has died its fork has finished, so a later kill
+// reaches the child. Linux closes this race in the kernel; there the extra
+// kills find nothing, or zombies, and stop.
+//
+// The loop stops at the first error: ESRCH means the group is gone, and EPERM
+// on darwin means only zombies are left. So it never signals a group id again
+// after the group has been seen to be gone. The id could only name a new
+// group if every member exited and the pid counter wrapped round to it within
+// one rekillInterval.
+func rekillGroup(kill func(int, syscall.Signal) error, pgid int) {
+	for i := 0; i < rekillAttempts; i++ {
+		time.Sleep(rekillInterval)
+		if kill(-pgid, syscall.SIGKILL) != nil {
+			return
+		}
 	}
 }
 
