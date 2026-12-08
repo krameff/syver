@@ -167,11 +167,11 @@
   - On macOS, stopping a running `command` check, by Ctrl-C, SIGTERM,
     stopping `syver serve` or the check's own `timeout`, could rarely leave
     one process the check had started still running, and Syver then took
-    up to one more `timeout` (10 seconds by default) to finish. This
-    happened when the stop landed while the check's shell was starting that
-    process. Syver now repeats the kill, for up to a second, until every
-    process the check started has gone. The same applies to the other
-    commands Syver runs while checking. Linux was not affected
+    up to one more `timeout` (10 seconds by default) to finish. The likely
+    cause is a stop that lands while the check's shell is starting that
+    process. Syver now repeats the kill for up to a second, so that process
+    is stopped too. The same applies to the other commands Syver runs while
+    checking. Linux was not affected
 
 ## 0.22.0 based on krameff/goss v0.6.0 - FIPS 140-3 mode reporting, IPv4 listeners and regex warnings
 
