@@ -15,7 +15,7 @@ import (
 var killGroup = syscall.Kill
 
 // The re-kill schedule after the first group kill: at most a second in all.
-var (
+const (
 	rekillInterval = 25 * time.Millisecond
 	rekillAttempts = 40
 )
@@ -76,11 +76,15 @@ func configureProcessGroup(cmd *exec.Cmd) {
 // The new child then runs on as an orphan holding the command's stdout and
 // stderr, and Wait blocks for the whole WaitDelay (the command's timeout).
 // By the time the shell has died its fork has finished, so a later kill
-// reaches the child. Linux closes this race in the kernel; there the extra
-// kills find nothing, or zombies, and stop.
+// reaches the child. Linux closes this race in the kernel, so there an extra
+// kill finds no member that the first one missed.
 //
 // The loop stops at the first error: ESRCH means the group is gone, and EPERM
-// on darwin means only zombies are left. So it never signals a group id again
+// on darwin means only zombies are left. On Linux a group that holds only
+// zombies still accepts the signal, so the loop runs until they are reaped,
+// normally within milliseconds. When nothing reaps them, as when syver runs as
+// PID 1 in a container with no init, it runs all rekillAttempts times, a
+// second in all, and stops. So it never signals a group id again
 // after the group has been seen to be gone. The id could only name a new
 // group if every member exited and the pid counter wrapped round to it within
 // one rekillInterval.

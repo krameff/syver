@@ -59,10 +59,14 @@ func cancelDuring(t *testing.T, script string, limit time.Duration) cancelResult
 	deadline := time.Now().Add(20 * time.Second)
 	for {
 		if b, err := os.ReadFile(marker); err == nil {
-			// The write may not have landed yet; an empty file fails Atoi.
-			if n, err := strconv.Atoi(strings.TrimSpace(string(b))); err == nil {
-				r.pgid = n
-				break
+			// The write may not have landed yet: wait for echo's newline. The
+			// pid is later used to kill a group, so anything at or below 1
+			// (kill(-1) signals every process the user can) is never accepted.
+			if s, whole := strings.CutSuffix(string(b), "\n"); whole {
+				if n, err := strconv.Atoi(s); err == nil && n > 1 {
+					r.pgid = n
+					break
+				}
 			}
 		}
 		select {
@@ -84,7 +88,9 @@ func cancelDuring(t *testing.T, script string, limit time.Duration) cancelResult
 		r.returned = true
 	case <-time.After(limit):
 		r.ps, r.live = psGroup(r.pgid)
-		_ = syscall.Kill(-r.pgid, syscall.SIGKILL)
+		if r.pgid > 1 {
+			_ = syscall.Kill(-r.pgid, syscall.SIGKILL)
+		}
 		<-done
 	}
 	return r
