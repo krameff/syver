@@ -582,7 +582,11 @@ stdout is a terminal.
 `--format <format>`, `-f <format>`
 :   Output format. Can be one of:
     - `documentation` - Verbose test results
-    - `json` - Detailed test result on a single line (See `pretty` format option)
+    - `json` - Detailed test result on a single line (See `pretty` format option). A value
+      JSON cannot hold, an infinity or not-a-number (`.inf`, `.nan`), is written as the
+      string `"+Inf"`, `"-Inf"` or `"NaN"`, and a map key that is not text (`1`, `true`) as
+      its text form (`"1"`, `"true"`). A result that still cannot be written appears as a
+      failed entry naming the check and the reason
     - `structured` - Like `json`, but each result also carries a human-readable
       `summary-line` and `summary-line-compact`, and the document gains a
       `summary` object (`test-count`, `failed-count`, `total-duration`) plus a

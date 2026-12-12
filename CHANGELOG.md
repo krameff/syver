@@ -162,6 +162,11 @@
     when the release ran
   - Releases from this one on are immutable on GitHub: once published, their
     files and tag cannot be changed. Earlier releases are not affected
+  - This is the last release signed with the Ed25519 key (the `.sig` files
+    and `krameff-syver-key.asc`). From the next release, verify the
+    `.rsa.sig` file with `krameff-syver-key-rsa.asc`, as `install.sh`
+    already does; it works on FIPS hosts too. `krameff-syver-key.asc` stays
+    published for checking this and earlier releases
   - Nothing in the released binaries, packages or images changes
 - Stopping a `command` check on macOS
   - On macOS, stopping a running `command` check, by Ctrl-C, SIGTERM,
