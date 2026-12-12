@@ -8,7 +8,7 @@ arch:
 rockylinux9:
   proxy: http://127.0.0.1:8888
   packages:
-    httpd: "^2\\.4\\.62-13\\.el9_8\\.[0-9]+$"
+    httpd: "^2\\.4\\.62-13\\.el9_[0-9]+\\.[0-9]+$"
 jammy:
   proxy: http://127.0.0.1:8888
   packages:
@@ -16,6 +16,6 @@ jammy:
 almalinux10:
   proxy: http://127.0.0.1:8888
   packages:
-    httpd: "^2\\.4\\.63-13\\.el10_2\\.[0-9]+$"
+    httpd: "^2\\.4\\.63-13\\.el10_[0-9]+\\.[0-9]+$"
 
 overwrite: foo
