@@ -37,7 +37,7 @@ workflows:
         - 'actions/setup-go@v7.1.0'
         - 'anchore/sbom-action@v0.24.4'
         - 'aquasecurity/setup-trivy@v0.3.1'
-        - 'crazy-max/ghaction-import-gpg@v7.0.0'
+        - 'crazy-max/ghaction-import-gpg@v7.1.0'
         - 'docker/login-action@v4.8.0'
         - 'docker/setup-buildx-action@v4.4.1'
         - 'docker/setup-qemu-action@v4.4.0'
@@ -109,9 +109,9 @@ dependencies:
         uses:
             - 'actions/cache@27d5ce7f107fe9357f9df03efb73ab90386fccae'
             - 'aquasecurity/setup-trivy@3fb12ec12f41e471780db15c232d5dd185dcb514'
-    'crazy-max/ghaction-import-gpg@v7.0.0':
-        ref: 'v7.0.0'
-        commit: 'sha1-2dc316deee8e90f13e1a351ab510b4d5bc0c82cd'
+    'crazy-max/ghaction-import-gpg@v7.1.0':
+        ref: 'v7.1.0'
+        commit: 'sha1-a5df6135843fedd691afbe38f541d68ee155b7fb'
         owner_id: 1951866
         repo_id: 260488959
     'davidanson/markdownlint-cli2-action@v25.1.0':
