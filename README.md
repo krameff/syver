@@ -36,7 +36,7 @@ and platform notes.
 
 ## Why Syver
 
-* **Signed releases.** Every release's checksum file is signed, with an RSA key alongside the Ed25519 one for hosts
+* **Signed releases.** Every release's checksum file is signed with an RSA-4096 key, which also works where gpg runs
   in FIPS mode. See [signed releases](#signed-releases).
 * **A signed SBOM.** Each binary ships with a signed software bill of materials, so you can see what is inside it and
   confirm it has not been changed.
@@ -174,14 +174,15 @@ running and who released it.
 
 ```bash
 SYVER_VER=v0.22.0   # the release you downloaded
-curl -fsSL https://raw.githubusercontent.com/krameff/syver/main/krameff-syver-key.asc | gpg --import
-# download syver_<version>_SHA256SUMS and its .sig from the release page, then:
-gpg --verify syver_${SYVER_VER#v}_SHA256SUMS.sig syver_${SYVER_VER#v}_SHA256SUMS
+curl -fsSL https://raw.githubusercontent.com/krameff/syver/main/krameff-syver-key-rsa.asc | gpg --import
+# download syver_<version>_SHA256SUMS and its .rsa.sig from the release page, then:
+gpg --verify syver_${SYVER_VER#v}_SHA256SUMS.rsa.sig syver_${SYVER_VER#v}_SHA256SUMS
 sha256sum --ignore-missing -c syver_${SYVER_VER#v}_SHA256SUMS
 ```
 
-gpg in FIPS mode rejects the Ed25519 key. On those hosts, import `krameff-syver-key-rsa.asc` and verify the
-`.rsa.sig` file instead. Key fingerprints are in [RELEASES.md](RELEASES.md).
+The RSA key works on every release from 0.20.0, including on hosts where gpg runs in FIPS mode. Releases up to 0.23.0
+also carry a `.sig` file signed with the Ed25519 key `krameff-syver-key.asc`; later releases do not. Key fingerprints
+are in [RELEASES.md](RELEASES.md).
 
 ## FIPS 140-3
 
