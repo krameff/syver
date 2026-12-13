@@ -121,36 +121,37 @@ has `amd64` and `arm64`, and `windows` has `amd64`. On a 32-bit system,
 
 ## Verifying release signatures
 
-Each release's `SHA256SUMS` checksum file is GPG-signed with the project's
-signing key (fingerprint `CD218D529C95DC65A71F18D84C9E5095CABE5092`, published
-as [`krameff-syver-key.asc`](https://github.com/krameff/syver/blob/main/krameff-syver-key.asc) at the repo root and
-attached to every release).
-
-From 0.20.0 each release is also signed with an RSA-4096 key (fingerprint
-`AC1C7F6FEC28F09F8DCF352DDBEADDD13E62F866`, published as
-[`krameff-syver-key-rsa.asc`](https://github.com/krameff/syver/blob/main/krameff-syver-key-rsa.asc)).
-Its signatures are in separate `.rsa.sig` files. Use it where gpg runs in
-FIPS mode, which rejects the Ed25519 key; anywhere else, either key will do.
+From 0.20.0 each release's `SHA256SUMS` checksum file is GPG-signed with the
+project's RSA-4096 key (fingerprint `AC1C7F6FEC28F09F8DCF352DDBEADDD13E62F866`,
+published as
+[`krameff-syver-key-rsa.asc`](https://github.com/krameff/syver/blob/main/krameff-syver-key-rsa.asc)
+at the repo root and attached to every release). Its signatures are in
+`.rsa.sig` files, and it also works where gpg runs in FIPS mode. This is the
+key `install.sh` checks.
 
 ```bash
-SYVER_VER=v0.15.0   # the release you downloaded
+SYVER_VER=v0.22.0   # the release you downloaded
 
 # import the signing key once
-curl -fsSL https://raw.githubusercontent.com/krameff/syver/main/krameff-syver-key.asc | gpg --import
+curl -fsSL https://raw.githubusercontent.com/krameff/syver/main/krameff-syver-key-rsa.asc | gpg --import
 
-# download the checksum file and its signature from the release page, then:
-gpg --verify syver_${SYVER_VER#v}_SHA256SUMS.sig syver_${SYVER_VER#v}_SHA256SUMS
+# download the checksum file and its .rsa.sig from the release page, then:
+gpg --verify syver_${SYVER_VER#v}_SHA256SUMS.rsa.sig syver_${SYVER_VER#v}_SHA256SUMS
 # --ignore-missing: the file lists every release asset, not only the one you downloaded
 sha256sum --ignore-missing -c syver_${SYVER_VER#v}_SHA256SUMS
 ```
 
-On a FIPS-mode host, import the RSA key and verify the `.rsa.sig` file
-instead:
+Releases 0.7.0 to 0.23.0 are also signed with the project's Ed25519 key
+(fingerprint `CD218D529C95DC65A71F18D84C9E5095CABE5092`, published as
+[`krameff-syver-key.asc`](https://github.com/krameff/syver/blob/main/krameff-syver-key.asc)),
+in `.sig` files. **0.23.0 is the last release with `.sig` files.** Use this key
+for a release before 0.20.0, which has no `.rsa.sig`; gpg in FIPS mode rejects
+it. `krameff-syver-key.asc` stays published for checking 0.23.0 and earlier.
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/krameff/syver/main/krameff-syver-key-rsa.asc | gpg --import
-# download syver_<version>_SHA256SUMS.rsa.sig and the checksum file from the release page, then:
-gpg --verify syver_${SYVER_VER#v}_SHA256SUMS.rsa.sig syver_${SYVER_VER#v}_SHA256SUMS
+curl -fsSL https://raw.githubusercontent.com/krameff/syver/main/krameff-syver-key.asc | gpg --import
+# download syver_<version>_SHA256SUMS.sig and the checksum file from the release page, then:
+gpg --verify syver_${SYVER_VER#v}_SHA256SUMS.sig syver_${SYVER_VER#v}_SHA256SUMS
 ```
 
 A `gpg --verify` output of `Good signature from "Krameff Solutions Limited..."`

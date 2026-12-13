@@ -48,20 +48,15 @@ file:
     exists: true
 ```
 
-If you try to validate this file, it will **only** run the second `file` test:
+Syver refuses this file and runs none of its checks, because YAML does not allow the same key twice in one mapping:
 
 ```console
-$ syver validate --format documentation
-File: /var/www/html: exists: matches expectation: [true]
-File: /var/www/html: filetype: matches expectation: ["directory"]
-Service: httpd: enabled: matches expectation: [true]
-Service: httpd: running: matches expectation: [true]
-
-Total Duration: 0.014s
-Count: 8, Failed: 0, Skipped: 0
+$ syver validate
+Error: yaml: unmarshal errors:
+  line 10: mapping key "file" already defined at line 1
 ```
 
-As you can see, the first `file` check has not been run because the second `file` entry *overwrites* the previous one.
+`validate` exits 78 (3 with `--format nagios`), as for any spec that cannot be read.
 
 You need to make sure all the entries of the same type are under the same declaration.
 
@@ -1207,6 +1202,12 @@ Windows the nearest equivalent is `start-type: disabled`. `syver add service`
 writes `masked: true` for a masked unit and omits the key otherwise. Name a
 template unit by an instance (`getty@tty1`): `systemctl show` rejects a bare
 template name such as `getty@`, so `masked` reports an error for one.
+
+On SysV init and Alpine (OpenRC), `running` is the exit status of
+`service <name> status`. On such a host without a `service` command (a minimal
+container, or OpenRC without its compatibility wrapper), it is the exit status
+of `/etc/init.d/<name> status`, and a service with no init script is not
+running. On macOS, which has no init scripts, `running` is false.
 
 #### Windows-only service attributes
 

@@ -162,7 +162,37 @@
     when the release ran
   - Releases from this one on are immutable on GitHub: once published, their
     files and tag cannot be changed. Earlier releases are not affected
+  - This is the last release signed with the Ed25519 key (the `.sig` files
+    and `krameff-syver-key.asc`). From the next release, verify the
+    `.rsa.sig` file with `krameff-syver-key-rsa.asc`, as `install.sh`
+    already does; it works on FIPS hosts too. `krameff-syver-key.asc` stays
+    published for checking this and earlier releases
   - Nothing in the released binaries, packages or images changes
+- Stopping a `command` check on macOS
+  - On macOS, stopping a running `command` check, by Ctrl-C, SIGTERM,
+    stopping `syver serve` or the check's own `timeout`, could rarely leave
+    one process the check had started still running, and Syver then took
+    up to one more `timeout` (10 seconds by default) to finish. The likely
+    cause is a stop that lands while the check's shell is starting that
+    process. Syver now repeats the kill for up to a second, so that process
+    is stopped too. The same applies to the other commands Syver runs while
+    checking. Linux was not affected
+- Go 1.27.5 and dependency updates
+  - Syver is now built with Go 1.27.5 (was 1.27.4), a security release with
+    fixes to `net/http`, `mime`, `mime/multipart` and `encoding/json`. Syver
+    uses all of these: `http:` checks, `syver serve` and the json output.
+    Upgrading is recommended
+  - `tidwall/gjson` to 1.21.3, behind the `gjson:` matcher. A path applied to
+    a body that is a single JSON string, such as `"[1,2,3]"`, now finds
+    nothing. Before, it read into the text of the string as if that were
+    JSON, so `1` found `2`. Bodies that are an object or an array are
+    unchanged
+  - `golang.org/x/net` to 0.64.0, which fixes two security issues
+    (CVE-2026-97044 and CVE-2026-97047) in code Syver does not call, and
+    with it `golang.org/x/crypto` to 0.60.0
+  - `onsi/gomega` to 1.45.0 and `golang.org/x/sys` to 0.51.0. Check results
+    and output are unchanged
+  - The container image is based on Alpine 3.25 (was 3.24)
 - `syver add` output is checked as written
   - `syver add` and `syver autoadd` now write any `{{` they record from the
     host, in a value or a resource name, as `` {{`{{`}} ``, which renders back

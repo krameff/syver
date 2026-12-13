@@ -116,10 +116,11 @@ Everything in [Nothing to change](#nothing-to-change) carries over as it is.
 Upstream `goss-org/goss` publishes no signatures. This fork GPG-signs its
 release checksums.
 
-The key for 0.7.0 onward is `krameff-syver-key.asc`, fingerprint
-`CD218D529C95DC65A71F18D84C9E5095CABE5092`. From 0.20.0 an RSA-4096 key,
-`krameff-syver-key-rsa.asc` (`AC1C7F6FEC28F09F8DCF352DDBEADDD13E62F866`), also
-signs each release, in `.rsa.sig` files, for hosts whose gpg runs in FIPS mode.
+Releases 0.7.0 to 0.23.0 are signed with `krameff-syver-key.asc`, fingerprint
+`CD218D529C95DC65A71F18D84C9E5095CABE5092`, in `.sig` files. From 0.20.0 each
+release is also signed with the RSA-4096 key `krameff-syver-key-rsa.asc`
+(`AC1C7F6FEC28F09F8DCF352DDBEADDD13E62F866`), in `.rsa.sig` files, which also
+work where gpg runs in FIPS mode. Releases after 0.23.0 carry only `.rsa.sig`.
 If you imported the earlier
 `krameff-goss-key.asc` from a 0.6.0 release, import the new one as well: the
 old key will not verify 0.7.0 artifacts. See
@@ -279,7 +280,7 @@ IPv4. A socket on
 | `serve --tls-cert`, `--tls-key` | n/a | Serve over HTTPS; Syver 0.21.0 or later |
 | Usage errors (unknown flag or command, bad value) | Exit 1, or 3 for an unknown command; full help on stdout | Exit 2; the error and a pointer to `--help` on stderr, nothing on stdout; Syver 0.23.0 or later |
 | `validate --retry-timeout` with a machine-readable format | Every attempt's result on stdout, with retry lines between them | Only the last attempt's result on stdout, one line per earlier attempt on stderr; Syver 0.23.0 or later |
-| `validate` error under `json`, `junit`, `tap` and the other machine-readable formats | `Error: ...` on stdout | On stderr, stdout holds only the result; Syver 0.23.0 or later |
+| `validate` error under `json`, `structured`, `junit`, `tap`, `prometheus` or `silent` | `Error: ...` on stdout | On stderr, stdout holds only the result; Syver 0.23.0 or later |
 | `--format nagios` exit code when the spec cannot be read, or `--retry-timeout` runs out | 78, or 3 | 3 (UNKNOWN), or 2 (CRITICAL); Syver 0.23.0 or later |
 | Subcommands, flags, matchers | n/a | Otherwise identical |
 
