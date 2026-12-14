@@ -193,7 +193,8 @@
   - `onsi/gomega` to 1.45.0 and `golang.org/x/sys` to 0.51.0. Check results
     and output are unchanged
   - The container image is based on Alpine 3.25 (was 3.24)
-- `syver add` output is checked as written
+- `syver add` output is checked as written (security fix,
+  [GHSA-xmvc-vh2g-7q28](https://github.com/krameff/syver/security/advisories/GHSA-xmvc-vh2g-7q28))
   - `syver add` and `syver autoadd` now write any `{{` they record from the
     host, in a value or a resource name, as `` {{`{{`}} ``, which renders back
     to `{{`. Before, a `{{` in a symlink target, a line of command output, a

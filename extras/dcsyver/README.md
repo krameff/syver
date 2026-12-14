@@ -14,6 +14,21 @@ To see it in action, watch
 [Checking a Docker Compose service with dcsyver](https://krameff.com/videos/syver/dcsyver-compose.mp4),
 one of the [Syver demo videos](https://krameff.com/syver.html#demos).
 
+## Installation
+
+`install.sh` installs `dsyver` and `dgoss` only. Download `dcsyver` (and `dcgoss` if you use it) from the release
+you run, and check it against that release's signed checksum file, which lists the wrapper scripts from v0.23.0:
+
+```bash
+SYVER_VER=v0.23.0
+curl -fLO "https://github.com/krameff/syver/releases/download/${SYVER_VER}/dcsyver"
+# with syver_${SYVER_VER#v}_SHA256SUMS verified as in the installation docs:
+sha256sum --ignore-missing -c syver_${SYVER_VER#v}_SHA256SUMS
+chmod 0755 dcsyver
+```
+
+When you upgrade Syver, replace your copy of `dcsyver` and `dcgoss` too.
+
 ## Usage
 
 `dcsyver [run|edit] <docker_run_params>` (or `dcgoss [run|edit] <docker_run_params>`, the compat shim)
@@ -24,6 +39,9 @@ Run is used to validate a docker container defined in a Compose file (`compose.y
 `docker-compose.yaml`, or `docker-compose.yml`). It expects both a Compose file and a spec file to exist
 in the directory it was invoked from: the first of `syver.yaml`, `syver.yml`,
 `goss.yaml` and `goss.yml`, or the file named by `GOSS_FILE`.
+
+The spec file is validated in place and rendered once, as under `dsyver`: template text inside a var value, a file
+read with `readFile` or an environment value is checked as literal text.
 
 If a wait file exists in the current directory (`./syver_wait.yaml` or `./goss_wait.yaml`,
 or their `.yml` forms), syver regularly checks whether the conditions in it are met.

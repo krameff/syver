@@ -21,13 +21,15 @@ conversion, because the format did not change.
 
 ## Breaking changes
 
-Nothing that reads or writes a spec file changes. Almost everything that breaks is
-something that referenced the product by name; the exception is the Go library API,
+Specs keep working, with one exception: a spec holding a second YAML document
+after a `---`, which goss ignores, is refused (first row). Almost everything
+else that breaks is something that referenced the product by name; the exception is the Go library API,
 which changed to carry a `context.Context` and a service's masked state (last
 three rows).
 
 | What | goss | Syver | Affects you if |
 | --- | --- | --- | --- |
+| A spec with a second YAML document after a `---` | Only the first document is read; the rest is ignored without a warning | Refused, naming the file and line; Syver 0.23.0 or later | Your spec has a `---` between two sets of checks. See [one YAML document per file](gossfile.md#one-yaml-document-per-file) |
 | Binary name | `goss` | `syver` | Anything shells out to `goss` by name. `install.sh` no longer puts a `goss` on your `PATH` |
 | Outbound `User-Agent` on `http` checks | `goss/<version>` | `syver/<version>` | You assert on the User-Agent server-side |
 | Checksum file | `goss_<ver>_SHA256SUMS` | `syver_<ver>_SHA256SUMS` | You verify release checksums by filename |
@@ -69,7 +71,7 @@ keeps working. How long they last is set out in the
 | Nagios output prefix | `GOSS OK` / `GOSS CRITICAL` | Deliberately unchanged |
 | `goss_tests_*` Prometheus metrics | Still emitted | Syver metrics emit alongside, not instead |
 | `application/vnd.goss-*` Accept headers | Still accepted | No vendor header still yields `vnd.goss-` |
-| gossfile syntax, resource types, matchers | Unchanged | No spec rewrite needed |
+| gossfile syntax, resource types, matchers | Unchanged | No spec rewrite needed, unless a spec holds a second YAML document (see Breaking changes) |
 
 ### Compatibility policy
 
@@ -89,7 +91,8 @@ it will be announced in the changelog at least one minor release beforehand.
 ## Upgrading from krameff/goss v0.6.0
 
 If you are already on the `krameff/goss` fork, this is the rename. Your gossfiles
-need no changes. What changes is the product's own name.
+need no changes, unless one holds a second YAML document (see Breaking
+changes). What changes is the product's own name.
 
 | If you | Do this |
 | --- | --- |
@@ -120,7 +123,7 @@ Releases 0.7.0 to 0.23.0 are signed with `krameff-syver-key.asc`, fingerprint
 `CD218D529C95DC65A71F18D84C9E5095CABE5092`, in `.sig` files. From 0.20.0 each
 release is also signed with the RSA-4096 key `krameff-syver-key-rsa.asc`
 (`AC1C7F6FEC28F09F8DCF352DDBEADDD13E62F866`), in `.rsa.sig` files, which also
-work where gpg runs in FIPS mode. Releases after 0.23.0 carry only `.rsa.sig`.
+work where gpg runs in FIPS mode. Releases after 0.23.0 have no `.sig` file.
 If you imported the earlier
 `krameff-goss-key.asc` from a 0.6.0 release, import the new one as well: the
 old key will not verify 0.7.0 artifacts. See
@@ -265,6 +268,7 @@ IPv4. A socket on
 | Where `add` writes | The gossfile | Whichever file the read resolved to |
 | Unrecognised top-level key (typo, or a key syver doesn't know) | Silently ignored -- the block is dropped and the run still exits 0 | Still ignored, but now logs a `WARN` naming the file, line, and a suggestion if one is close |
 | `syver-version:` top-level key | Ignored | Names the oldest Syver release the file needs, and makes an unknown top-level key in it, or in any file it includes, an error |
+| A `{{` that `add` or `autoadd` records from the host | Written as is, so it runs as a template the next time the spec is read | Written as `` {{`{{`}} ``, which renders back to `{{`; Syver 0.23.0 or later |
 | `pkg-baseline:` top-level key | Silently ignored | Checks that a Linux host has exactly a recorded set of installed packages. Syver 0.9.2 to 0.16.1 warn that it is unknown and skip it |
 
 ---

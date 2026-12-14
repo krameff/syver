@@ -44,6 +44,11 @@ The goss-named `dgoss`, `kgoss` and `dcgoss` scripts still ship alongside
 these as working shims, under the
 [compatibility policy](goss-vs-syver.md#compatibility-policy).
 
+`install.sh` installs `dsyver` and `dgoss` only. The other wrappers are assets
+of each release, and from v0.23.0 the release's signed checksum file lists them
+(see [Verifying release signatures](#verifying-release-signatures)). Replace
+your copy when you upgrade Syver.
+
 ## Release binaries
 
 The supported install path is:
