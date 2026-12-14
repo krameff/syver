@@ -29,7 +29,7 @@ signature look like a bad one.**
 | --- | --- | --- |
 | Git tags | the maintainer's own key | `5154CE6E4F8712D87B9C870DCC071079D4E84F77` |
 | Release artifacts v0.7.0 to v0.23.0: `SHA256SUMS`, the SBOMs (`.sig`) | the project signing key, published as [`krameff-syver-key.asc`](krameff-syver-key.asc) | `CD218D529C95DC65A71F18D84C9E5095CABE5092` |
-| Release artifacts from v0.20.0, and the only artifact signature after v0.23.0: `SHA256SUMS`, the SBOMs (`.rsa.sig`) | the project RSA-4096 key, which also works with FIPS-mode gpg, published as [`krameff-syver-key-rsa.asc`](krameff-syver-key-rsa.asc) | `AC1C7F6FEC28F09F8DCF352DDBEADDD13E62F866` |
+| Release artifacts from v0.20.0: `SHA256SUMS`, the SBOMs (`.rsa.sig`) | the project RSA-4096 key, which also works with FIPS-mode gpg, published as [`krameff-syver-key-rsa.asc`](krameff-syver-key-rsa.asc) | `AC1C7F6FEC28F09F8DCF352DDBEADDD13E62F866` |
 
 So importing `krameff-syver-key.asc` and then running `git verify-tag` will
 report that it has no public key for the signature. That is expected, not a
@@ -61,6 +61,7 @@ artifacts and signatures always correspond to the tag as it now stands.
 
 ## Contents
 
+* [v0.23.0 - Correctness fixes, clean output streams and safe add output](#v0230---correctness-fixes-clean-output-streams-and-safe-add-output)
 * [v0.22.0 - FIPS 140-3 mode reporting, IPv4 listeners and regex warnings](#v0220---fips-140-3-mode-reporting-ipv4-listeners-and-regex-warnings)
 * [v0.21.0 - Serve over HTTPS, discovery under render and serve](#v0210---serve-over-https-discovery-under-render-and-serve)
 * [v0.20.0 - Package baselines and syver-version](#v0200---package-baselines-and-syver-version)
@@ -88,6 +89,53 @@ artifacts and signatures always correspond to the tag as it now stands.
 * [v0.7.0 - Rename to Syver](#v070---rename-to-syver)
 * [v0.6.0 - Upstream baseline (krameff/goss)](#v060---upstream-baseline-krameffgoss)
 * [Lineage](#lineage)
+
+---
+
+## v0.23.0 - Correctness fixes, clean output streams and safe add output
+
+| Field | Value |
+| --- | --- |
+| Released | pending |
+| Tag | `v0.23.0`, annotated and signed with the MAINTAINER key `5154CE6E...D4E84F77`. Artifacts are signed with the PROJECT keys `CD218D52...CABE5092` (`.sig`, for the last time) and `AC1C7F6F...3E62F866` (`.rsa.sig`) |
+| Commit | pending |
+| Base | krameff/goss v0.6.0 |
+| Integration branch | `devel`, in this merge order: four Dependabot updates (PRs #170 to #173), `docs/0.22.0-shipped` (PR #174), `fix/resource-correctness` (PR #175), `fix/dns-test-windows-clock` (PR #176), `fix/user-group-nss` (PR #177), `docs/readme-visibility` (PR #178), `fix/output-and-cli` (PR #179), `fix/install-and-test-gaps` (PR #180), `fix/signed-wrappers` (PR #181), `fix/cli-streams-exit-codes` (PR #182), `deps/gjson-dns-gopsutil` (PR #183), `fix/process-snapshot-race` (PR #184), `fix/release-signing-hardening` (PR #185), `fix/macos-sigint-rekill` (PR #186), `fix/sigint-review-followups` (PR #187), `deps/go1.27.5` (PR #193), `docs/ed25519-sig-notice` (PR #194), then `fix/dcsyver-validate-directly` (PR #195) |
+| Scope | pending |
+| Changelog | [0.23.0](CHANGELOG.md#0230-based-on-krameffgoss-v060---fixes) |
+
+A minor release of fixes, with no new spec syntax. `syver add` and
+`syver autoadd` now write a `{{` recorded from the host as `` {{`{{`}} ``,
+so host data can no longer run as a template when the spec is next read,
+and a spec holding a second YAML document is refused instead of having the
+rest ignored. `dcsyver` and `dcgoss` validate the spec file directly, as
+`dsyver` does; `install.sh` does not install them, so replace them by hand.
+The CLI keeps stdout for the result alone under every machine-readable
+format, usage errors exit 2, an interrupt exits 130 or 143, and `nagios`
+reports UNKNOWN when the spec cannot be read. `install.sh` checks the
+release signature and the wrapper scripts, which the signed checksum file
+now lists. `addr`, `dns`, `service`, `user`, `group`, `process` and the
+`json` and `structured` outputs each get correctness fixes listed in the
+changelog. Built with Go 1.27.5, a security release. This is the last
+release signed with the Ed25519 key; releases are immutable on GitHub from
+this one on. The set of published binaries is unchanged.
+
+**Suites run on** pending.
+
+**Audit content compared against v0.22.0** on 2026-12-12, on the release
+tree (`fix/dcsyver-validate-directly` with `devel` at `f0eaf2b` merged), over
+every Linux ansible-lockdown `-Audit` repository, run as root as in
+production. In the 19 audits that load, every check gave the same result.
+Two RHEL9-STIG-Audit checks that walk the whole disk (`pkg_crypto_hash`,
+`stickybit_public_dirs`) differed on the first run and matched on a rerun,
+so they reflect host state, not Syver. UBUNTU24-CIS-Audit now loads, 1042
+checks. RHEL8-STIG-Audit still fails on its own content (a variable missing
+from `vars/`), the same way under 0.22.0. One repository has no spec yet.
+Windows11-CIS-Audit, at `27e1742`, on a Windows 11 host: 1391 checks, every
+one the same as under 0.22.0. RHEL7, UBUNTU18 and AMAZON2 audits are end of
+life and are not part of the comparison.
+
+**Verified after the push**: pending.
 
 ---
 

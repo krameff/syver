@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"log"
 	"os"
 	"os/exec"
@@ -63,7 +64,16 @@ func helperCommand(t *testing.T, mode string, args ...string) *exec.Cmd {
 // status.
 func runMain(t *testing.T, args ...string) (stdout, stderr string, code int) {
 	t.Helper()
+	return runMainStdin(t, nil, args...)
+}
+
+// runMainStdin is runMain with stdin connected to the child. A non-file
+// reader reaches the child through a pipe, which is what `-g -` reads in real
+// use; nil gives it no stdin, as runMain always has.
+func runMainStdin(t *testing.T, stdin io.Reader, args ...string) (stdout, stderr string, code int) {
+	t.Helper()
 	cmd := helperCommand(t, "main", args...)
+	cmd.Stdin = stdin
 	var o, e bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &o, &e
 	require.NoError(t, cmd.Start())

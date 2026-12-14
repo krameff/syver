@@ -121,7 +121,8 @@ them and work unchanged. Syver is also published as a [container image](docs/con
 
 Your gossfiles do not need to change. `gossfile:`, `goss.yaml`, `GOSS_*` environment variables, the `-g` flag and
 the `dgoss`, `dcgoss` and `kgoss` wrappers all keep working. [goss vs Syver](docs/goss-vs-syver.md) lists what
-differs and the upgrade steps.
+differs and the upgrade steps. The one exception: a gossfile holding a second YAML document after a `---`, which
+goss ignores, is refused from Syver 0.23.0.
 
 ## Documentation
 

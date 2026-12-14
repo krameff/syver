@@ -193,6 +193,39 @@
   - `onsi/gomega` to 1.45.0 and `golang.org/x/sys` to 0.51.0. Check results
     and output are unchanged
   - The container image is based on Alpine 3.25 (was 3.24)
+- `syver add` output is checked as written (security fix,
+  [GHSA-xmvc-vh2g-7q28](https://github.com/krameff/syver/security/advisories/GHSA-xmvc-vh2g-7q28))
+  - `syver add` and `syver autoadd` now write any `{{` they record from the
+    host, in a value or a resource name, as `` {{`{{`}} ``, which renders back
+    to `{{`. Before, a `{{` in a symlink target, a line of command output, a
+    mount source, a DNS record, a registry value or a package name was run as
+    a template the next time the spec was validated, rendered or served. Such
+    a template could read files and environment variables into the output, or
+    rewrite the checks after it so they were skipped and the run passed.
+    `syver render` output piped by hand into `syver validate` is rendered
+    twice, so a `{{` in it still runs; validate the spec file directly.
+    Specs written by earlier releases are not changed. To check
+    one, look for `{{` you did not write on purpose (`grep -n '{{' <spec>`);
+    run `syver add` again to rewrite an entry whose value holds it, and
+    delete by hand any entry whose name holds it, then add it again
+  - A spec that holds more than one YAML document after its templates are
+    rendered is now refused, naming the file and line. Syver only ever read
+    the first document, so the checks in the rest were ignored without a
+    warning. A `---` at the start of a file and an empty document at the end
+    are still accepted
+  - `dcsyver` and `dcgoss` now run `syver validate` on the spec file, as
+    `dsyver` does, instead of piping `syver render` output into it. The pipe
+    rendered the spec twice, so a `{{` written as `` {{`{{`}} `` ran as a
+    template on the second pass and a check for a literal `{{` failed.
+    Template text inside a var value, a file read with `readFile` or an
+    environment value is now checked as literal text, as under `dsyver`; a
+    dcsyver spec that relied on it running fails until the template moves
+    into the spec itself. Template options in `GOSS_OPTS`, such as
+    `--vars-inline`, now take effect, where before they made the run fail,
+    and a template error is reported as itself rather than as `found 0
+    tests`. The fix is in the scripts, which `install.sh` does not install:
+    replace your copy of `dcsyver` or `dcgoss` with the one from this
+    release
 
 ## 0.22.0 based on krameff/goss v0.6.0 - FIPS 140-3 mode reporting, IPv4 listeners and regex warnings
 

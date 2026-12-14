@@ -477,17 +477,19 @@ func (b *PkgBaseline) fromSystem(sys *system.System, key string, config util.Con
 			modeSet:   config.PkgBaselineVersions != "",
 		},
 	}
-	b.record(checksVersions(mode))
+	b.record(checksVersions(mode), b.Ignore)
 	return inv, nil
 }
 
 // record fills installed and versions from the enumerated inventory, leaving
-// out ignored names, with versions only when withVersions is set.
-func (b *PkgBaseline) record(withVersions bool) {
+// out names matching an ignore glob, with versions only when withVersions is
+// set. ignore must be in the form validate will see, with no template escape
+// in it: the inventory names it is matched against are raw.
+func (b *PkgBaseline) record(withVersions bool, ignore []string) {
 	var names []any
 	b.Versions = nil
 	for _, name := range sortedKeys(b.added.inventory) {
-		if matchesAny(b.Ignore, name) {
+		if matchesAny(ignore, name) {
 			continue
 		}
 		names = append(names, name)
@@ -514,7 +516,12 @@ func checksVersions(mode string) bool {
 // given, and skip, skip-reason, depends-on and register always. The package
 // list is rebuilt from the host, and so are the versions if the kept mode
 // checks them. Title and meta are kept by the caller, as for every type.
-func (b *PkgBaseline) readd(old any) {
+//
+// b was escaped for the spec's format before readd runs, and prev was read
+// raw from the spec, so the ignore globs are both in escaped form here: record
+// matches them unescaped, and the rebuilt installed and versions go through
+// esc, or they would be written with a raw "{{" in them.
+func (b *PkgBaseline) readd(old any, esc func(any) any) {
 	prev, ok := old.(*PkgBaseline)
 	if !ok || b.added == nil {
 		return
@@ -534,5 +541,11 @@ func (b *PkgBaseline) readd(old any) {
 	}
 	b.Skip = prev.Skip
 	b.DiscoveryMeta = prev.DiscoveryMeta
-	b.record(withVersions)
+	ignore := make([]string, len(b.Ignore))
+	for i, g := range b.Ignore {
+		ignore[i] = unescapeTemplateDelims(g)
+	}
+	b.record(withVersions, ignore)
+	b.Installed = esc(b.Installed)
+	b.Versions, _ = esc(b.Versions).(map[string][]string)
 }

@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -1005,16 +1006,195 @@ echo edited > syver.yaml`
 
 // composeRuntime stands in for docker under the compose wrappers. It records
 // every invocation and exits FAKE_VALIDATE_RC from the test run, so a failing
-// spec can be simulated. `inspect` answers "true" for every format, which the
-// wrappers read as "no stale container" before starting and "running" after.
+// spec can be simulated. The pattern matches the main spec's validate line,
+// with or without --vars, and never the goss_wait.yaml one. `inspect` answers
+// "true" for every format, which the wrappers read as "no stale container"
+// before starting and "running" after.
 const composeRuntime = `#!/bin/bash
 echo "$*" >> "$FAKE_RUNTIME_LOG"
 case "$1" in
   inspect) echo true ;;
-  exec) case "${@: -1}" in *goss.yaml\ render*) exit "${FAKE_VALIDATE_RC:-0}" ;; esac ;;
+  exec) case "${@: -1}" in */goss.yaml\ *validate*) exit "${FAKE_VALIDATE_RC:-0}" ;; esac ;;
 esac
 exit 0
 `
+
+// wrapperEnv is os.Environ() without the GOSS_*, SYVER_* and DEBUG variables,
+// which the wrappers read, plus extra. A developer's own SYVER_OPTS would
+// otherwise change the command lines a test expects.
+func wrapperEnv(extra ...string) []string {
+	var env []string
+	for _, kv := range os.Environ() {
+		name, _, _ := strings.Cut(kv, "=")
+		if strings.HasPrefix(name, "GOSS_") || strings.HasPrefix(name, "SYVER_") || name == "DEBUG" {
+			continue
+		}
+		env = append(env, kv)
+	}
+	return append(env, extra...)
+}
+
+// TestComposeWrapperValidatesSpecFileDirectly pins the exec lines dcsyver and
+// dcgoss run in the container: validate on the staged spec file, as dsyver
+// does. They used to pipe `render` output into `validate -g -`, which
+// rendered the spec twice, so an escaped literal brace pair written by
+// `syver add`, or template text from a var or readFile, ran on the second
+// pass.
+//
+// REVERT-PROOF: restoring the render pipe on any one of the four exec lines in
+// either script fails that script's case for that line; dropping --vars from a
+// vars line fails the vars case.
+func TestComposeWrapperValidatesSpecFileDirectly(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the wrappers are bash scripts driving a local container runtime")
+	}
+	bash, err := exec.LookPath("bash")
+	if err != nil {
+		t.Skip("bash not available")
+	}
+
+	for _, p := range []struct{ script, bin, dir string }{
+		{"dcsyver", "/syver/syver", "/syver/"},
+		{"dcgoss", "/goss/goss", "/goss/"},
+	} {
+		scriptPath, err := filepath.Abs(filepath.Join("extras", "dcsyver", p.script))
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, vars := range []string{"", "vars.yaml"} {
+			name := p.script + "/no vars"
+			varsFlag := ""
+			if vars != "" {
+				name = p.script + "/GOSS_VARS"
+				varsFlag = " --vars='" + p.dir + vars + "'"
+			}
+			t.Run(name, func(t *testing.T) {
+				dir := t.TempDir()
+				binDir := filepath.Join(dir, "bin")
+				specDir := filepath.Join(dir, "spec")
+				for _, d := range []string{binDir, specDir} {
+					if err := os.Mkdir(d, 0o755); err != nil {
+						t.Fatal(err)
+					}
+				}
+				if err := os.WriteFile(filepath.Join(binDir, "docker"), []byte(composeRuntime), 0o755); err != nil {
+					t.Fatal(err)
+				}
+				files := []string{"goss.yaml", "goss_wait.yaml", "compose.yaml"}
+				if vars != "" {
+					files = append(files, vars)
+				}
+				for _, f := range files {
+					if err := os.WriteFile(filepath.Join(specDir, f), []byte("{}\n"), 0o644); err != nil {
+						t.Fatal(err)
+					}
+				}
+				fakeSyver := filepath.Join(dir, "syver")
+				if err := os.WriteFile(fakeSyver, []byte("#!/bin/sh\n"), 0o755); err != nil {
+					t.Fatal(err)
+				}
+				callLog := filepath.Join(dir, "calls.log")
+
+				extra := []string{
+					"PATH=" + binDir + string(os.PathListSeparator) + os.Getenv("PATH"),
+					"CONTAINER_RUNTIME=docker",
+					"COMPOSE_BIN=docker compose",
+					"GOSS_FILES_PATH=" + specDir,
+					"GOSS_PATH=" + fakeSyver,
+					"GOSS_SLEEP=0",
+					"FAKE_RUNTIME_LOG=" + callLog,
+				}
+				if vars != "" {
+					extra = append(extra, "GOSS_VARS="+vars)
+				}
+				cmd := exec.Command(bash, scriptPath, "run", "svc")
+				cmd.Dir = specDir
+				cmd.Env = wrapperEnv(extra...)
+				var stderr bytes.Buffer
+				cmd.Stderr = &stderr
+				runErr := cmd.Run()
+				calls := string(readCallLog(t, callLog))
+				detail := "stderr:\n" + stderr.String() + "\nruntime calls:\n" + calls
+				if runErr != nil {
+					t.Fatalf("wrapper failed: %v\n%s", runErr, detail)
+				}
+
+				want := []string{
+					"exec svc sh -c " + p.bin + " -g " + p.dir + "goss_wait.yaml" + varsFlag + " validate -r 30s -s 1s > /dev/null",
+					"exec svc sh -c " + p.bin + " -g " + p.dir + "goss.yaml" + varsFlag + " validate --color --format documentation",
+				}
+				var got []string
+				for line := range strings.SplitSeq(calls, "\n") {
+					if strings.HasPrefix(line, "exec ") && strings.Contains(line, "validate") {
+						got = append(got, line)
+					}
+				}
+				if !slices.Equal(got, want) {
+					t.Errorf("exec lines running validate:\n got  %q\n want %q\n%s", got, want, detail)
+				}
+			})
+		}
+	}
+}
+
+// TestNoWrapperRendersOrReadsSpecFromStdin: no tracked script under extras/
+// renders a spec or reads one from stdin, outside comments. A wrapper that
+// pipes `render` output into `validate -g -` renders the spec twice, so an
+// escaped literal brace pair runs as a template. This is the only exec-line
+// guard dsyver, ksyver and sbxsyver have, so it bans the word `render` and
+// every stdin spec form rather than one pipe shape.
+//
+// REVERT-PROOF: restoring any one render pipe in dcsyver or dcgoss fails it,
+// as do `render 2>/dev/null |`, `render > f && ... -g f validate` and `-g -`
+// alone.
+func TestNoWrapperRendersOrReadsSpecFromStdin(t *testing.T) {
+	git, err := exec.LookPath("git")
+	if err != nil {
+		t.Skip("git is not installed")
+	}
+	// Tracked files only, so an untracked backup or a stale .sha256 sidecar
+	// cannot fail it.
+	out, err := exec.Command(git, "ls-files", "-z", "extras").Output()
+	if err != nil {
+		t.Skipf("git ls-files extras: %v (not a git checkout?)", err)
+	}
+	seen := map[string]bool{
+		"dsyver": false, "dgoss": false, "dcsyver": false, "dcgoss": false,
+		"ksyver": false, "kgoss": false, "sbxsyver": false,
+	}
+	banned := []*regexp.Regexp{
+		regexp.MustCompile(`\brender\b`),
+		regexp.MustCompile(`(^|[\s'"])(-g|--gossfile|--syverfile)(\s+|=)-($|[\s'";|])`),
+		regexp.MustCompile(`/dev/stdin`),
+	}
+	for name := range strings.SplitSeq(strings.TrimRight(string(out), "\x00"), "\x00") {
+		if name == "" || strings.HasSuffix(name, ".md") {
+			continue
+		}
+		b, err := os.ReadFile(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, ok := seen[filepath.Base(name)]; ok {
+			seen[filepath.Base(name)] = true
+		}
+		for i, line := range strings.Split(string(b), "\n") {
+			if strings.HasPrefix(strings.TrimSpace(line), "#") {
+				continue
+			}
+			for _, re := range banned {
+				if re.MatchString(line) {
+					t.Errorf("%s:%d matches %s: %s", name, i+1, re, strings.TrimSpace(line))
+				}
+			}
+		}
+	}
+	for script, ok := range seen {
+		if !ok {
+			t.Errorf("extras/.../%s was not among the tracked files read", script)
+		}
+	}
+}
 
 // TestComposeWrapperRemovesServiceContainer proves dcsyver and dcgoss remove
 // the service container on exit. They start it with `compose run`, a one-off

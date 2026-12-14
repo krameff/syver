@@ -226,14 +226,17 @@ case "$1" in
         [[ "$GOSS_SLEEP" ]] && { info "Sleeping for $GOSS_SLEEP"; sleep "$GOSS_SLEEP"; }
         # Gate on the same candidate set the copy step used, not on goss_wait.yaml
         # alone -- otherwise a staged syver_wait.yaml would never be waited on.
+        # validate reads the staged spec file itself. Piping `render` output into
+        # `validate -g -` would render the spec twice, so an escaped literal brace
+        # pair, or one a var or readFile brought in, would run as a template.
         if wait_found="$(first_existing syver_wait.yaml syver_wait.yml goss_wait.yaml goss_wait.yml)"; then
             info "Found $(basename "$wait_found"), waiting for it to pass before running tests"
             if [[ -z "${GOSS_VARS}" ]]; then
-                if ! $CONTAINER_RUNTIME exec "$service" sh -c "/goss/goss -g /goss/goss_wait.yaml render | /goss/goss -g - validate $GOSS_WAIT_OPTS"; then
+                if ! $CONTAINER_RUNTIME exec "$service" sh -c "/goss/goss -g /goss/goss_wait.yaml validate $GOSS_WAIT_OPTS"; then
                     error "goss_wait.yaml never passed"
                 fi
             else
-                if ! $CONTAINER_RUNTIME exec "$service" sh -c "/goss/goss -g /goss/goss_wait.yaml --vars='/goss/${GOSS_VARS}' render | /goss/goss -g - validate $GOSS_WAIT_OPTS"; then
+                if ! $CONTAINER_RUNTIME exec "$service" sh -c "/goss/goss -g /goss/goss_wait.yaml --vars='/goss/${GOSS_VARS}' validate $GOSS_WAIT_OPTS"; then
                     error "goss_wait.yaml never passed"
                 fi
             fi
@@ -244,9 +247,9 @@ case "$1" in
         fi
         info "Running Tests"
         if [[ -z "${GOSS_VARS}" ]]; then
-            $CONTAINER_RUNTIME exec "$service" sh -c "/goss/goss -g /goss/${GOSS_FILE:-goss.yaml} render | /goss/goss -g - validate $GOSS_OPTS"
+            $CONTAINER_RUNTIME exec "$service" sh -c "/goss/goss -g /goss/${GOSS_FILE:-goss.yaml} validate $GOSS_OPTS"
         else
-            $CONTAINER_RUNTIME exec "$service" sh -c "/goss/goss -g /goss/${GOSS_FILE:-goss.yaml} --vars='/goss/${GOSS_VARS}' render | /goss/goss -g - validate $GOSS_OPTS"
+            $CONTAINER_RUNTIME exec "$service" sh -c "/goss/goss -g /goss/${GOSS_FILE:-goss.yaml} --vars='/goss/${GOSS_VARS}' validate $GOSS_OPTS"
         fi
         ;;
     edit)

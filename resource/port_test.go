@@ -117,7 +117,7 @@ func TestPortAddRejectsUnknownNetwork(t *testing.T) {
 func TestPortAutoaddSkipsUnknownNetwork(t *testing.T) {
 	sys := &system.System{NewPort: system.NewDefPort}
 	ports := PortMap{}
-	_, _, found, err := ports.AppendSysResourceIfExists("foo:bar", sys)
+	_, _, found, err := ports.AppendSysResourceIfExists("foo:bar", sys, AddYAML)
 	assert.NilError(t, err)
 	assert.Assert(t, !found)
 	assert.Equal(t, len(ports), 0)

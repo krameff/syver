@@ -211,6 +211,21 @@ A sub-command *resource type* has to be provided when running `add`.
     syver a --exclude-attr '*' user nobody
     ```
 
+A `{{` that `add` records from the host, in a value or in a resource name, is
+written as `` {{`{{`}} ``, a template action whose output is `{{`, so the spec
+checks the literal text the host gave rather than running it as a
+[template](gossfile.md#templates). [`render`](#render) shows it as `{{`; the
+`Adding ...` line shows the name as it is written to the file. Entries written
+by earlier releases are not changed. To look for a `{{` you did not write on
+purpose, run `grep -n '{{' <spec>`. Run `syver add` again to rewrite an entry
+whose value holds one; an entry whose name holds one must be deleted by hand
+and added again, because the new name is written in the escaped form and does
+not replace the old entry.
+
+`add` refuses a spec that holds more than one
+[YAML document](gossfile.md#one-yaml-document-per-file) and leaves it as it
+was.
+
 #### Resources types
 
 | Type                                       | Description                                                                                                                     |
@@ -289,7 +304,7 @@ so top-level blocks it does not know, `x-` blocks and anchors are not kept.
 Automatically [adds](#add) all **existing** resources matching the provided argument.
 Several names can be given at once. If any name matches nothing, `autoadd` says
 which one and exits non-zero; the resources found for the other names are still
-written.
+written. A `{{` it records is written as `` {{`{{`}} ``, as by [`add`](#add).
 
 Will automatically add the following matching resources:
 * `file` - only if argument contains `/`
@@ -382,6 +397,13 @@ by including them with the `gossfile` directive.
     `discovery:` section renders as `false`. A `.Discovered` key that no
     `discovery:` test declares is still an error. Cannot be combined with
     `--discover`.
+
+The output is the spec after its templates ran. `validate` renders a spec
+again when it reads it, so a `{{` in `render` output runs as a template on
+that second pass, whether it came from vars, a file, the environment, a
+literal written as `` {{`{{`}} `` or a value recorded by [`add`](#add). Pipe
+`render` output into `syver -g - validate` only when it holds no `{{`;
+otherwise validate the spec file itself.
 
 !!! example
     ```console
@@ -740,6 +762,11 @@ picture, including the two cases that are deliberately exempt.
     $ echo $?
     2
     ```
+
+!!! note
+    `syver render | ssh remote-host 'syver -g - validate'` renders the spec
+    twice, the second time on the remote host. Use it only when the rendered
+    output holds no `{{` (see [`render`](#render)).
 
 ## Environment variables
 
