@@ -18,6 +18,9 @@ container_repository="ghcr.io/krameff"
 cd integration-tests
 
 cp "../release/syver-linux-$arch" "syver/$os/"
+# The system package's tests (make release/system-vercmp.test), to run the
+# package version comparer's vectors against this image's own tool.
+cp ../release/system-vercmp.test "syver/$os/"
 # Always build. This was previously gated on `md5sum -c "Dockerfile_${os}.md5"`
 # with a pull branch behind an elif, but no Dockerfile_*.md5 file has ever
 # existed in this tree: development/build_images.sh records the digest as an
@@ -101,6 +104,18 @@ if ! grep -qF "$want" <<<"$out"; then
   exit 1
 fi
 echo "INFO: $os: $want"
+
+# The package version comparer against this image's own package tool, with
+# SYVER_REQUIRE_VERCMP naming it, so a missing tool fails instead of skipping.
+case $os in
+  rockylinux9|almalinux10) vercmp_manager=rpm ;;
+  jammy)                   vercmp_manager=dpkg ;;
+  alpine3)                 vercmp_manager=apk ;;
+  arch)                    vercmp_manager=pacman ;;
+  *) echo "ERROR: $os: no package manager for the comparer vectors" >&2; exit 1 ;;
+esac
+$DOCKER_BIN exec -e SYVER_REQUIRE_VERCMP="$vercmp_manager" "$container_name" \
+  "/goss/$os/system-vercmp.test" -test.run '^(TestVersionComparerVectors|TestComparerAgreesWithToolCLI)$' -test.v -test.count=1
 
 syver_bin="/goss/$os/syver-linux-$arch"
 syver_runner() {
