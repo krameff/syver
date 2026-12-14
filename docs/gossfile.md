@@ -48,20 +48,15 @@ file:
     exists: true
 ```
 
-If you try to validate this file, it will **only** run the second `file` test:
+Syver refuses this file and runs none of its checks, because YAML does not allow the same key twice in one mapping:
 
 ```console
-$ syver validate --format documentation
-File: /var/www/html: exists: matches expectation: [true]
-File: /var/www/html: filetype: matches expectation: ["directory"]
-Service: httpd: enabled: matches expectation: [true]
-Service: httpd: running: matches expectation: [true]
-
-Total Duration: 0.014s
-Count: 8, Failed: 0, Skipped: 0
+$ syver validate
+Error: yaml: unmarshal errors:
+  line 10: mapping key "file" already defined at line 1
 ```
 
-As you can see, the first `file` check has not been run because the second `file` entry *overwrites* the previous one.
+`validate` exits 78 (3 with `--format nagios`), as for any spec that cannot be read.
 
 You need to make sure all the entries of the same type are under the same declaration.
 
@@ -99,6 +94,22 @@ but if you're writing your files by hand you'll save a lot of time by taking thi
 If you want to keep your tests in separate files, the best way to obtain a single, valid,
 file is to create a main goss file that includes the others with the [gossfile](#gossfile) directive
 and then [render](cli.md#render) it.
+
+### One YAML document per file
+
+A gossfile is a single YAML document. A `---` at the start of the file, and an
+empty document at the end (a trailing `---`, or `---` followed only by
+comments), are fine. A second document that holds anything is an error naming
+the file and the line it starts on, and none of the spec's checks run: Syver
+reads only the first document, and earlier releases ignored the rest without a
+warning. `validate`, `render` and `serve` check the spec after its
+[templates](#templates) are rendered, so a template that outputs a `---` line
+counts too; the line number then counts the rendered text, which
+`syver render --debug` shows. The check applies to every spec file Syver reads,
+including [gossfile](#gossfile) includes, a `--discover` file and a spec read
+from stdin, and to `syver add` and `syver autoadd`, which leave such a file as
+it was. A spec read as JSON is unaffected: JSON already refuses anything after
+the first value.
 
 ### Schema
 
@@ -211,7 +222,7 @@ Error: syver.yaml: syver-version is set, so unknown top-level keys are errors (p
   syver.yaml:12: "totally-made-up-key"
 ```
 
-`validate` exits 78, the same as for any other spec that fails to load.
+`validate` exits 78 (3 with `--format nagios`), the same as for any other spec that fails to load.
 `render` fails the same way. `syver serve` refuses to start and exits
 non-zero rather than serving a health endpoint for a spec it could not read.
 `syver add` and `syver autoadd` refuse to write the file and leave it exactly
@@ -306,8 +317,21 @@ addr:
     # defaults to hash key
     address: "tcp://ip-address-or-domain-name:80"
     timeout: 500
-    local-address: 127.0.0.1
+    local-address: 127.0.0.1 # an IP address to dial from
 ```
+
+`local-address` is the local IP address the check dials from, and may be a
+link-local IPv6 address with a zone, such as `fe80::1%eth0`. Without it, the
+check dials from any local address. A value that is not an IP address fails the
+test with an error naming the value. So does an address this host cannot dial
+from: one not assigned to any of its interfaces, a zone that names no
+interface, a link-local IPv6 address without a zone, a zone on any other
+address, or an address of the other IP family to the one dialled. Only an
+address listed on one of the host's interfaces, or inside a loopback range it
+lists (such as `127.0.0.1/8`), counts: a host set up to bind addresses it does
+not list (Linux AnyIP routes, `ip_nonlocal_bind`) gets an error for such a
+`local-address`. `true` and `false` are not addresses either: they dial from
+any local address, as they always have, and log a warning.
 
 ### command
 
@@ -415,7 +439,14 @@ successful response with no records of the requested type, reports
 answered is reported as an error on the test after the retries, rather than as
 `resolvable: false`: a timeout, an unreachable resolver, or a server failure
 such as SERVFAIL or REFUSED, whose error names the response code. This is the
-same with or without `server`.
+same with or without `server`. An error names the record type, the name and
+the server (or "the system resolver" for a timeout without `server`). With
+`server` and no record type, a failed `A` or `AAAA` query is reported as an
+error when the other one returns no address.
+
+With `server`, an answer too large for UDP (the server sets the truncated flag)
+is asked again over TCP within the same `timeout`, so a large record such as a
+long `TXT` is not reported as `resolvable: false`.
 
 It is possible to validate the following types of DNS records, but requires the ```server``` attribute be set:
 
@@ -603,6 +634,14 @@ group:
     gid: 65534
     skip: false
 ```
+
+!!! note "Directory groups"
+    On Linux and the BSDs, a group that is not in `/etc/group` is looked up with the host's own `getent`, so groups
+    that only LDAP, SSSD or another directory service knows about are checked too, matched by name as for
+    [`user`](#user). If the directory answers with another form of the name, such as `admins@example.com` for
+    `admins`, the check fails with an error naming it: write the name the way the directory returns it.
+    `exists: false` cannot tell a group that does not exist from a directory that cannot be reached: `getent`
+    reports both the same way.
 
 ### http
 
@@ -1109,8 +1148,19 @@ process:
 !!! note
     `status` and `user` are aggregated across every PID matching this
     executable, so a `chrome` entry backed by several processes reports the
-    distinct set of states/owners seen, not just one of them. `status` values
-    are one of `running`, `sleep`, `stop`, `idle`, `wait`, `lock`, `zombie`.
+    distinct set of states/owners seen, not just one of them.
+
+!!! note
+    The `status` values depend on the platform:
+
+    * Linux and macOS: `running`, `sleep`, `blocked` (uninterruptible sleep,
+      usually waiting on I/O), `stop`, `idle` or `zombie`. On Linux any other
+      state, such as a dead or parked task, reads as an empty string.
+    * FreeBSD: `running`, `sleep`, `stop`, `idle`, `wait`, `lock` or `zombie`.
+    * OpenBSD: `running`, `sleep`, `stop` or `zombie`. A process that is
+      runnable but not on a CPU at that moment reads as an empty string.
+    * Windows reports no process status, so a `status` check fails there with
+      an error.
 
 !!! note
     This check is inspecting the name of the binary, not the name of the process.
@@ -1152,6 +1202,12 @@ Windows the nearest equivalent is `start-type: disabled`. `syver add service`
 writes `masked: true` for a masked unit and omits the key otherwise. Name a
 template unit by an instance (`getty@tty1`): `systemctl show` rejects a bare
 template name such as `getty@`, so `masked` reports an error for one.
+
+On SysV init and Alpine (OpenRC), `running` is the exit status of
+`service <name> status`. On such a host without a `service` command (a minimal
+container, or OpenRC without its compatibility wrapper), it is the exit status
+of `/etc/init.d/<name> status`, and a service with no init script is not
+running. On macOS, which has no init scripts, `running` is false.
 
 #### Windows-only service attributes
 
@@ -1217,9 +1273,26 @@ user:
     skip: false
 ```
 
-!!! note
-    This check is inspecting the contents of local passwd file `/etc/passwd`, this does not validate remote users
-    (e.g. LDAP).
+!!! note "Directory accounts (LDAP, SSSD, extrausers)"
+    On Linux and the BSDs, an account that is not in `/etc/passwd` is looked up with the host's own `getent`, so
+    accounts that only LDAP, SSSD or another directory service knows about are checked too. Its answer counts only
+    if the name it returns is the one checked (ignoring case), so `user: "0"` does not match root. If the directory
+    answers with another form of the name, for example a fully qualified `alice@example.com` for `alice`, the check
+    fails with an error naming it: write the name the way the directory returns it. Accounts in `/etc/passwd` are
+    read from it as before, and run no extra command.
+
+    For a directory account, `groups` comes from `id -G` and `getent group`, or from `/etc/group` when `id` or
+    `getent` is not installed. For an account in `/etc/passwd`, `groups` lists the groups in `/etc/group` only, so a
+    local account's directory group memberships are not seen. A gid that `getent group` has no group for is left out
+    of `groups`, and a directory that cannot be reached for that gid looks the same; a group it found but could not
+    report is an error.
+
+    `exists: false` cannot tell an account that does not exist from a directory that cannot be reached: `getent`
+    reports both the same way. A directory that does not answer at all fails the check with an error after about
+    35 seconds for each lookup (see [timeout values](#command)); a `user` check with `groups` makes up to three.
+    Without `getent` on the host, only `/etc/passwd` is read.
+
+    On macOS, `shell` and `groups` are read from `/etc/passwd` and `/etc/group` only.
 
 !!! note "Windows"
     `groups` lists the account's local groups and its primary group, without a domain prefix, and is the same
@@ -1349,9 +1422,14 @@ Each pattern is checked against the attribute output, the type of patterns are:
     backslash must be doubled, `"!\\/[Ll]inux"`, because YAML reads `\/`
     there as `/`.
 
+    The check covers every pattern list read line by line, including a
+    `matching` check's `matches` list when the check sets `as-reader: true`,
+    and every `have-patterns` list. Without `as-reader`, a `matching` list
+    holds values compared as they are, so it never warns.
+
     A plain path such as `/etc/passwd` never warns. The warning changes no
     result and no exit code, `-L ERROR` hides it, and it is logged once per
-    command, so a `render | validate` pipeline, as `dcsyver` runs, shows it
+    command, so `syver render` piped into `syver -g - validate` shows it
     twice.
 
 !!! example
@@ -1950,7 +2028,11 @@ A skipped result in `--format json`, here the `mode` check of a file that does n
 }
 ```
 
-`result` is `2` for a skip, as before. To list every skipped result with its reason:
+`result` is `2` for a skip, as before. `successful` is `true` for a skipped result too, in
+`json` and `structured` alike, including a check skipped because a check it depends on
+failed, so a tool that maps individual results (to a compliance checklist, for example)
+should read `result` and `skipped` rather than `successful`. To list every skipped result
+with its reason:
 
 ```console
 syver validate --format json | jq -r '.results[] | select(.skipped) | "\(.["resource-id"]): \(.property): \(.["skip-reason"] // "no reason")"'
@@ -2078,6 +2160,46 @@ Available functions:
     template error naming the line. A check that silently renders nothing is
     worse than one that stops, so the stricter behaviour is deliberate.
 
+### Template output is YAML
+
+What a template writes becomes part of the spec's YAML text before the spec is
+read, so it has to be valid YAML where it lands. A value that can hold quotes,
+colons, `#` or line breaks can change the structure of the spec around it, for
+example by adding a key or ending a value early. That applies to output from
+`glob`, `readFile`, `.Env` and `getEnv`, and to vars, including vars generated
+from a host inventory such as `--vars <(ohai)` or `--vars <(facter -j)`, which
+carry text such as user and mount details. Pass such a value through `toJson`,
+which writes it as a quoted string that YAML reads back as exactly that text:
+
+```yaml+jinja
+file:
+{{- range glob "/etc/cron.d/*" }}
+  {{ . | toJson }}:
+    exists: true
+{{- end }}
+```
+
+A spec that declares [`syver-version:`](#making-unknown-keys-an-error) makes an
+unexpected top-level key an error instead of a warning, so output that adds
+one stops the run.
+
+### Writing a literal `{{`
+
+To write the text `{{` itself, for example to check a file that holds Jinja or
+Go template syntax, write `` {{`{{`}} ``: a template action whose output is
+`{{`. Only `{{` needs it, because `}}` outside an action is plain text.
+
+```yaml+jinja
+file:
+  /etc/app/motd.j2:
+    exists: true
+    contents:
+    - "{{`{{`}} ansible_hostname }}"
+```
+
+This is how [`syver add`](cli.md#add) and `syver autoadd` write a `{{` they
+record from the host.
+
 ### `glob`
 
 `glob` returns the paths matching each pattern it is given, merged, sorted and
@@ -2113,7 +2235,7 @@ To skip names starting with a dot, test each result with Sprout's `base` and
 file:
 {{- range glob "/etc/cron.d/*" }}
 {{- if not (hasPrefix "." (base .)) }}
-  {{ . }}:
+  {{ . | toJson }}:
     exists: true
 {{- end }}
 {{- end }}
@@ -2125,7 +2247,8 @@ is inside the container. Under `syver serve` the spec renders once, at
 startup, so the list is fixed for as long as `serve` runs: a file added
 later is not checked until `serve` restarts. If you use `syver render`
 and run the output on another host, the paths are those of the host
-that rendered it.
+that rendered it; read [`render`](cli.md#render) before piping its output
+into `validate`.
 
 !!! note "Windows"
     `\` is the path separator, so it is not an escape character and a
@@ -2193,7 +2316,7 @@ Using `glob` to check every file a pattern finds, plus one fixed path.
 ```yaml+jinja
 file:
 {{- range glob "/etc/cron.d/*" "/etc/crontab" }}
-  {{ . }}:
+  {{ . | toJson }}:
     exists: true
     owner: root
     group: root

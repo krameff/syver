@@ -381,6 +381,18 @@ func readJSONData(data []byte, detectFormat bool, path, strictOrigin string) (Sy
 		return *syverConfig, "", err
 	}
 
+	// One YAML document per spec: the decode above read only the first, and
+	// would have dropped any other without a word. After the decode, so a
+	// first document that does not decode (add and autoadd read a templated
+	// spec raw) keeps that error. On every pass, peek included: the peek's
+	// discovery: checks run before the real load. Returned, not logged, so it
+	// surfaces once. JSON needs nothing: json.Unmarshal rejects trailing data.
+	if format == YAML {
+		if err := checkSingleDocument(data, path, currentTemplateFilter != nil); err != nil {
+			return SyverConfig{}, "", err
+		}
+	}
+
 	// Strict: the value problems and the unknown keys come back as one error,
 	// returned rather than logged so it can only surface once.
 	if strict {

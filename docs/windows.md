@@ -72,7 +72,12 @@ in the message:
 ```text
 Incorrect Usage: invalid value "{inline:" for flag -vars-inline: unable to
 determine format from content
+Run 'syver --help' for usage.
 ```
+
+It exits 2, the code for every usage error. When the flag comes after a
+command, as in `validate --vars-inline ...`, the pointer names that command's
+help.
 
 If you asked for `{inline: bar}` and the error quotes `{inline:`, your shell
 split the command line.

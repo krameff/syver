@@ -2,7 +2,7 @@ module github.com/krameff/syver
 
 go 1.27.0
 
-toolchain go1.27.4
+toolchain go1.27.5
 
 require (
 	dario.cat/mergo v1.0.2
@@ -10,21 +10,21 @@ require (
 	github.com/fatih/color v1.19.0
 	github.com/go-sprout/sprout v1.1.2
 	github.com/hashicorp/logutils v1.0.0
-	github.com/miekg/dns v1.1.73
-	github.com/moby/sys/mountinfo v0.7.3
-	github.com/onsi/gomega v1.44.0
+	github.com/miekg/dns v1.1.74
+	github.com/moby/sys/mountinfo v0.7.4
+	github.com/onsi/gomega v1.45.0
 	github.com/patrickmn/go-cache v2.1.0+incompatible
 	github.com/prometheus/client_golang v1.25.0
 	github.com/prometheus/common v0.74.0
 	github.com/samber/lo v1.53.0
 	github.com/sergi/go-diff v1.4.5
-	github.com/shirou/gopsutil/v4 v4.26.10
+	github.com/shirou/gopsutil/v4 v4.26.11
 	github.com/stretchr/testify v1.12.1
-	github.com/tidwall/gjson v1.20.7
+	github.com/tidwall/gjson v1.21.3
 	github.com/urfave/cli/v3 v3.14.0
 	go.yaml.in/yaml/v2 v2.4.5
 	go.yaml.in/yaml/v3 v3.0.6
-	golang.org/x/sys v0.50.0
+	golang.org/x/sys v0.51.0
 	gotest.tools/v3 v3.5.2
 )
 
@@ -52,8 +52,8 @@ require (
 	github.com/tklauser/go-sysconf v0.4.0 // indirect
 	github.com/tklauser/numcpus v0.12.0 // indirect
 	github.com/yusufpapurcu/wmi v1.2.4 // indirect
-	golang.org/x/crypto v0.59.0 // indirect
-	golang.org/x/net v0.63.0 // indirect
+	golang.org/x/crypto v0.60.0 // indirect
+	golang.org/x/net v0.64.0 // indirect
 	golang.org/x/text v0.44.0 // indirect
 	google.golang.org/protobuf v1.36.12 // indirect
 )

@@ -90,7 +90,7 @@ func (r *HTTP) getURL() string {
 }
 
 func (u *HTTP) Validate(ctx context.Context, sys *system.System) []TestResult {
-	ctx = withID(ctx, u.ID())
+	ctx = ctxOrBackground(ctx)
 	skip := u.Skip
 	if u.Timeout == 0 {
 		u.Timeout = 5000
@@ -154,7 +154,7 @@ func NewHTTP(sysHTTP system.HTTP, config util.Config) (*HTTP, error) {
 // derive on its own -- Go generics have no way to pick "NewHTTP" off
 // *system.System from a type parameter alone.
 func (h *HTTP) fromSystem(sys *system.System, key string, config util.Config) (system.HTTP, error) {
-	ctx := context.WithValue(context.Background(), idKey{}, key)
+	ctx := context.Background()
 	sysRes := sys.NewHTTP(ctx, key, sys, config)
 	n, err := NewHTTP(sysRes, config)
 	if err != nil {

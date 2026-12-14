@@ -19,3 +19,10 @@ command:
     stdout:
       - syver-dcgoss-ok
     stderr: []
+  # An escaped literal brace pair must reach the check as text. The old
+  # wrapper rendered the spec twice and ran it ("false" instead).
+  escaped-brace-stays-literal:
+    exec: 'echo "{""{ not true }}"'
+    exit-status: 0
+    stdout:
+      - '{{`{{`}} not true }}'

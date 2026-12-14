@@ -22,8 +22,6 @@ type Addr struct {
 	Skip          bool    `json:"skip,omitempty" yaml:"skip,omitempty"`
 }
 
-type idKey struct{}
-
 const (
 	AddrResourceKey  = "addr"
 	AddrResourceName = "Addr"
@@ -71,7 +69,7 @@ func (a *Addr) GetAddress() string {
 }
 
 func (a *Addr) Validate(ctx context.Context, sys *system.System) []TestResult {
-	ctx = withID(ctx, a.ID())
+	ctx = ctxOrBackground(ctx)
 	skip := a.Skip
 
 	if a.Timeout == 0 {
@@ -104,7 +102,7 @@ func NewAddr(sysAddr system.Addr, config util.Config) (*Addr, error) {
 // derive on its own -- Go generics have no way to pick "NewAddr" off
 // *system.System from a type parameter alone.
 func (a *Addr) fromSystem(sys *system.System, key string, config util.Config) (system.Addr, error) {
-	ctx := context.WithValue(context.Background(), idKey{}, key)
+	ctx := context.Background()
 	sysRes := sys.NewAddr(ctx, key, sys, config)
 	n, err := NewAddr(sysRes, config)
 	if err != nil {

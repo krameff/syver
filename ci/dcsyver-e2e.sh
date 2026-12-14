@@ -7,6 +7,9 @@
 # before this script, which is how the stdin defect noted at the bottom of this
 # file survived unnoticed.
 #
+# The fixture's escaped-brace-stays-literal check and the GOSS_VARS run below
+# fail if a wrapper renders the spec twice (see HISTORY).
+#
 # Requires a working `docker compose` (or legacy `docker-compose`). Skips
 # cleanly when no compose provider is present, so it is safe to wire into
 # targets that run on machines without one.
@@ -49,6 +52,7 @@ cleanup() {
   # no run, passing or failing, leaves anything behind on a shared test host.
   ( cd "${FIXTURE}" && "${CONTAINER_RUNTIME}" compose down -v --remove-orphans >/dev/null 2>&1 ) || true
   [[ -n "${fail_dir:-}" ]] && rm -rf "${fail_dir}"
+  [[ -n "${vars_dir:-}" ]] && rm -rf "${vars_dir}"
   exit "${ret}"
 }
 trap cleanup EXIT
@@ -78,14 +82,6 @@ for wrapper in dcsyver dcgoss; do
 
   if [[ "${rc}" -ne 0 ]]; then
     log "FAIL: ${wrapper} exited ${rc}"
-    # This specific error meant the stdin double-read bug, fixed
-    # 2026-08-17. If it reappears, that fix has regressed -- check readStdinOnce()
-    # in store.go before looking anywhere else.
-    if grep -q "found 0 tests, source: STDIN" <<<"${out}"; then
-      log "cause: REGRESSION of the stdin double-read fix. dcsyver's test"
-      log "       path is 'render | validate -g -'; reading a spec from a pipe is"
-      log "       returning zero tests again. See readStdinOnce() in store.go."
-    fi
     exit "${rc}"
   fi
 
@@ -118,20 +114,56 @@ if [[ "${rc}" -eq 0 ]]; then
 fi
 assert_no_leftover dcsyver "failing run"
 
+# GOSS_VARS: a var holding template text must reach the check as literal
+# text, as it does under dsyver. A wrapper that renders the spec twice runs
+# it on the second pass instead. This drives each wrapper's run line with
+# --vars against the real binary; the wait line with --vars is covered only
+# by TestComposeWrapperValidatesSpecFileDirectly in internal/repotest.
+vars_dir="$(mktemp -d)"
+cat >"${vars_dir}/vars.yaml" <<'EOF'
+brace: '{{ not true }}'
+EOF
+cat >"${vars_dir}/syver.yaml" <<'EOF'
+command:
+  brace-from-vars:
+    exec: 'echo "{""{ not true }}"'
+    exit-status: 0
+    stdout:
+      - '{{ .Vars.brace }}'
+EOF
+for wrapper in dcsyver dcgoss; do
+  log "running ${wrapper} with GOSS_VARS (service: ${SERVICE})"
+  out="$(GOSS_FILES_PATH="${vars_dir}" GOSS_VARS=vars.yaml "${ROOT}/extras/dcsyver/${wrapper}" run "${SERVICE}" 2>&1)" && rc=0 || rc=$?
+  echo "${out}"
+  if [[ "${rc}" -ne 0 ]]; then
+    log "FAIL: ${wrapper} with GOSS_VARS exited ${rc}"
+    exit "${rc}"
+  fi
+  if ! grep -qE "Count: [1-9][0-9]*, Failed: 0, Skipped: 0" <<<"${out}"; then
+    log "FAIL: ${wrapper} with GOSS_VARS: expected a non-zero count with no failures or skips, got:"
+    grep -E "^Count:" <<<"${out}" >&2 || log "  (no Count line at all -- the spec never ran)"
+    exit 1
+  fi
+  assert_no_leftover "${wrapper}" "GOSS_VARS run"
+done
+
 log "ok"
 
 # HISTORY
 #
 # This script was written while `syver -g - validate` was broken: reading a spec
-# from a pipe returned zero tests, so dcsyver -- whose only test path is
-# `render | validate -g -` -- could not execute any test at all. That defect
+# from a pipe returned zero tests, and dcsyver then piped `render` output into
+# `validate -g -`, so it could not execute any test at all. That defect
 # predated the rename (the v0.6.0 seed binary failed identically) and was fixed
 # on 2026-08-17: `loadSyverConfigWithDiscover` decodes each spec twice
 # (a peek pass, then the real load), and `os.Stdin` is not re-readable, so the
 # second decode saw nothing. `readStdinOnce()` in store.go now buffers it.
 #
-# This script is the regression test for that fix, verified passing end-to-end
-# against a real Docker Compose v2 provider.
+# dcsyver and dcgoss piped `render` into `validate -g -` until FEAT-034, which
+# rendered the spec twice. They now run `validate` on the staged spec file, as
+# dsyver does, and no longer read a spec from stdin. `-g -` is covered by
+# TestMainValidatesSpecFromStdin in cmd/syver and by the stdin tests in
+# internal/syver (TestValidateStdinMatchesFile and its neighbours).
 #
 # It is deliberately NOT in `make check` or `make pre-push`, because it needs a
 # compose provider that not every dev machine has. It skips cleanly without one --

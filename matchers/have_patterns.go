@@ -2,7 +2,6 @@ package matchers
 
 import (
 	"bufio"
-	"encoding/json"
 	"fmt"
 	"io"
 	"regexp"
@@ -387,5 +386,5 @@ func subtractSlice(x, y []string) []string {
 func (matcher *HavePatternsMatcher) MarshalJSON() ([]byte, error) {
 	j := make(map[string]interface{})
 	j["have-patterns"] = matcher.Elements
-	return json.Marshal(j)
+	return marshalFinite(j)
 }

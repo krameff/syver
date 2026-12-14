@@ -130,18 +130,18 @@ func shouldSkip(results []TestResult) bool {
 // Note this is deliberately not applied to the mandatory attribute of each
 // resource (file.exists, command.exit-status, http.status and so on). Those
 // always report, so that a resource always produces at least one result.
-// withID stamps the resource id onto the context every Validate carries.
+// ctxOrBackground returns the context every Validate carries, or
+// context.Background() for a nil one.
 //
-// It tolerates a nil parent because Validate is exported and just changed shape
-// to take a context: a library caller updating to the new signature and passing
-// nil is a normal thing to try, and context.WithValue panics on a nil parent.
-// system/command.go has a matching nil guard, but that one sits a level below
-// this call and so was unreachable from here.
-func withID(ctx context.Context, id string) context.Context {
+// It tolerates a nil parent because Validate is exported and takes a context: a
+// library caller passing nil is a normal thing to try, and the system layer
+// derives contexts from it, which panics on a nil parent. system/command.go has
+// a matching nil guard, but that one sits a level below this call.
+func ctxOrBackground(ctx context.Context) context.Context {
 	if ctx == nil {
-		ctx = context.Background()
+		return context.Background()
 	}
-	return context.WithValue(ctx, idKey{}, id)
+	return ctx
 }
 
 func isSet(i interface{}) bool {

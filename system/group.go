@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os/user"
 	"strconv"
+	"sync"
 
 	"github.com/krameff/syver/util"
 )
@@ -16,23 +17,50 @@ type Group interface {
 }
 
 type DefGroup struct {
+	ctx       context.Context
 	groupname string
+
+	// Looked up once per resource, as DefUser is.
+	once sync.Once
+	grp  *user.Group
+	err  error
 }
 
-func NewDefGroup(_ context.Context, groupname string, system *System, config util.Config) Group {
-	return &DefGroup{groupname: groupname}
+func NewDefGroup(ctx context.Context, groupname string, system *System, config util.Config) Group {
+	return &DefGroup{ctx: ctx, groupname: groupname}
 }
 
 func (u *DefGroup) Groupname() string {
 	return u.groupname
 }
 
-// Exists distinguishes "user.LookupGroup ran and genuinely found no such
-// group" (groupLookupFoundNothing -- false, nil, unchanged) from every other
+// entry returns the group as os/user reports it or, where os/user does not
+// know it, as the host's directory lookup does. See DefUser.entry.
+func (u *DefGroup) entry() (*user.Group, error) {
+	u.once.Do(func() {
+		u.grp, u.err = user.LookupGroup(u.groupname)
+		var unknown user.UnknownGroupError
+		if u.err == nil || !errors.As(u.err, &unknown) {
+			return
+		}
+		f, err := directoryGroup(u.ctx, u.groupname)
+		switch {
+		case err != nil:
+			u.err = err
+		case f != nil:
+			u.grp = &user.Group{Name: f[0], Gid: f[2]}
+			u.err = nil
+		}
+	})
+	return u.grp, u.err
+}
+
+// Exists distinguishes "the lookup ran and genuinely found no such group"
+// (groupLookupFoundNothing -- false, nil, unchanged) from every other
 // failure (false, err), for the same reason as DefUser.Exists. See FEAT-010
 // SW-9 / Trap 1.
 func (u *DefGroup) Exists() (bool, error) {
-	_, err := user.LookupGroup(u.groupname)
+	_, err := u.entry()
 	if err == nil {
 		return true, nil
 	}
@@ -56,7 +84,7 @@ func groupLookupFoundNothing(err error) bool {
 }
 
 func (u *DefGroup) GID() (int, error) {
-	group, err := user.LookupGroup(u.groupname)
+	group, err := u.entry()
 	if err != nil {
 		return 0, err
 	}

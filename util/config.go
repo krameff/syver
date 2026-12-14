@@ -66,6 +66,10 @@ type Config struct {
 	PkgBaselineVersions string
 	PkgBaselineIgnore   []string
 	PkgBaselineAllow    []string
+	// ErrWriter is where validate writes errors and retry progress that must
+	// not mix with a machine-readable result on OutputWriter. nil means
+	// os.Stderr.
+	ErrWriter io.Writer
 }
 
 // TimeOutMilliSeconds is the timeout as milliseconds

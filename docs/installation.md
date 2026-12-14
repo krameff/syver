@@ -44,6 +44,11 @@ The goss-named `dgoss`, `kgoss` and `dcgoss` scripts still ship alongside
 these as working shims, under the
 [compatibility policy](goss-vs-syver.md#compatibility-policy).
 
+`install.sh` installs `dsyver` and `dgoss` only. The other wrappers are assets
+of each release, and from v0.23.0 the release's signed checksum file lists them
+(see [Verifying release signatures](#verifying-release-signatures)). Replace
+your copy when you upgrade Syver.
+
 ## Release binaries
 
 The supported install path is:
@@ -61,15 +66,44 @@ explains why. On Windows, download the binary from the releases page.
 The script checks the downloaded binary against the release's
 `syver_<version>_SHA256SUMS` file and stops without installing anything if the
 checksum does not match, the binary is not listed, or the file cannot be
-downloaded. Set `SYVER_SKIP_CHECKSUM=1` to install without the check. The
-`dsyver` and `dgoss` wrappers come from the source tree rather than the
-release, so the checksum file does not cover them. Each file is moved into
-`SYVER_DST` only once it has downloaded completely, so a failed download never
-leaves a partial file behind. If the binary fails to download or verify, any
-existing `syver` is left in place; the binary is installed before the
-wrappers, so if a wrapper download fails, `syver` has already been updated,
-and that wrapper and any after it keep their previous versions, or are not
-installed if there were none.
+downloaded.
+
+When `gpg` is installed, the script also checks the signature on that file,
+`syver_<version>_SHA256SUMS.rsa.sig`, against the project's RSA signing key
+(see [Verifying release signatures](#verifying-release-signatures)). The key
+is built into the script rather than downloaded. It is the RSA key because
+gpg in FIPS mode rejects the Ed25519 one. The script stops without installing
+anything if the signature is bad or was made by any other key, or if the
+release has no signature. The only releases that may have none are the ones
+published before v0.20.0, and only when you name one with `SYVER_VER`: a
+release the script found as the latest must always be signed. gpg works in a
+directory of its own under `$TMPDIR` (or `/tmp`), which is removed when the
+script exits, so your own keyring is not touched.
+
+Once the binary is verified, the script runs `syver --version` and stops
+without installing anything unless the binary reports the version it asked
+for, so an older release cannot be passed off under a newer version's name.
+
+The script installs on the checksums alone, with a warning, when `gpg` is not
+installed, and when you name a release from before v0.20.0, which has no
+`.rsa.sig`. Set `SYVER_SKIP_CHECKSUM=1` to install without any of these
+checks, including the checks on the wrappers below. Any warning is repeated
+at the end of the output, so it is not lost among the downloads.
+
+The script downloads `dsyver` and `dgoss` from the same release and checks
+them before installing anything: from v0.23.0, against the release's signed
+checksum file, which lists them; for an earlier release, whose checksum file
+does not list them, against checksums built into the script. It stops
+without installing anything if either does not match or, from v0.23.0, is
+not listed.
+
+Nothing is moved into `SYVER_DST` until the binary and both wrappers have
+downloaded and passed every check, so if a download or check fails, nothing
+in `SYVER_DST` is changed: an existing `syver`, `dsyver` and `dgoss` are left
+as they were. The three files are then moved into place one after another;
+an interrupt or a failed move during those moves can leave some of them new
+and some old. The installed files are always mode `0755`, whatever the
+umask.
 
 Release assets are raw, uncompressed binaries named `syver-<os>-<arch>`
 (for example `syver-linux-amd64`; Windows builds are named `syver-windows-amd64.exe`).
@@ -92,40 +126,46 @@ has `amd64` and `arm64`, and `windows` has `amd64`. On a 32-bit system,
 
 ## Verifying release signatures
 
-Each release's `SHA256SUMS` checksum file is GPG-signed with the project's
-signing key (fingerprint `CD218D529C95DC65A71F18D84C9E5095CABE5092`, published
-as [`krameff-syver-key.asc`](https://github.com/krameff/syver/blob/main/krameff-syver-key.asc) at the repo root and
-attached to every release).
-
-From 0.20.0 each release is also signed with an RSA-4096 key (fingerprint
-`AC1C7F6FEC28F09F8DCF352DDBEADDD13E62F866`, published as
-[`krameff-syver-key-rsa.asc`](https://github.com/krameff/syver/blob/main/krameff-syver-key-rsa.asc)).
-Its signatures are in separate `.rsa.sig` files. Use it where gpg runs in
-FIPS mode, which rejects the Ed25519 key; anywhere else, either key will do.
+From 0.20.0 each release's `SHA256SUMS` checksum file is GPG-signed with the
+project's RSA-4096 key (fingerprint `AC1C7F6FEC28F09F8DCF352DDBEADDD13E62F866`,
+published as
+[`krameff-syver-key-rsa.asc`](https://github.com/krameff/syver/blob/main/krameff-syver-key-rsa.asc)
+at the repo root and attached to every release). Its signatures are in
+`.rsa.sig` files, and it also works where gpg runs in FIPS mode. This is the
+key `install.sh` checks.
 
 ```bash
-SYVER_VER=v0.15.0   # the release you downloaded
+SYVER_VER=v0.22.0   # the release you downloaded
 
 # import the signing key once
-curl -fsSL https://raw.githubusercontent.com/krameff/syver/main/krameff-syver-key.asc | gpg --import
+curl -fsSL https://raw.githubusercontent.com/krameff/syver/main/krameff-syver-key-rsa.asc | gpg --import
 
-# download the checksum file and its signature from the release page, then:
-gpg --verify syver_${SYVER_VER#v}_SHA256SUMS.sig syver_${SYVER_VER#v}_SHA256SUMS
+# download the checksum file and its .rsa.sig from the release page, then:
+gpg --verify syver_${SYVER_VER#v}_SHA256SUMS.rsa.sig syver_${SYVER_VER#v}_SHA256SUMS
 # --ignore-missing: the file lists every release asset, not only the one you downloaded
 sha256sum --ignore-missing -c syver_${SYVER_VER#v}_SHA256SUMS
 ```
 
-On a FIPS-mode host, import the RSA key and verify the `.rsa.sig` file
-instead:
+Releases 0.7.0 to 0.23.0 are also signed with the project's Ed25519 key
+(fingerprint `CD218D529C95DC65A71F18D84C9E5095CABE5092`, published as
+[`krameff-syver-key.asc`](https://github.com/krameff/syver/blob/main/krameff-syver-key.asc)),
+in `.sig` files. **0.23.0 is the last release with `.sig` files.** Use this key
+for a release before 0.20.0, which has no `.rsa.sig`; gpg in FIPS mode rejects
+it. `krameff-syver-key.asc` stays published for checking 0.23.0 and earlier.
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/krameff/syver/main/krameff-syver-key-rsa.asc | gpg --import
-gpg --verify syver_${SYVER_VER#v}_SHA256SUMS.rsa.sig syver_${SYVER_VER#v}_SHA256SUMS
+curl -fsSL https://raw.githubusercontent.com/krameff/syver/main/krameff-syver-key.asc | gpg --import
+# download syver_<version>_SHA256SUMS.sig and the checksum file from the release page, then:
+gpg --verify syver_${SYVER_VER#v}_SHA256SUMS.sig syver_${SYVER_VER#v}_SHA256SUMS
 ```
 
 A `gpg --verify` output of `Good signature from "Krameff Solutions Limited..."`
 confirms the checksum file (and therefore every archive listed in it) came
 from this project and hasn't been tampered with.
+
+From v0.23.0 the checksum file also lists the wrapper scripts, their
+`.sha256` files and the two public keys, so the same
+`sha256sum --ignore-missing -c` checks a wrapper downloaded from the release.
 
 ## FIPS 140-3 mode
 

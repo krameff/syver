@@ -1,8 +1,6 @@
 package matchers
 
 import (
-	"encoding/json"
-
 	"github.com/onsi/gomega/matchers"
 )
 
@@ -35,5 +33,5 @@ func (m *EqualMatcher) NegatedFailureResult(actual interface{}) MatcherResult {
 }
 
 func (m *EqualMatcher) MarshalJSON() ([]byte, error) {
-	return json.Marshal(m.Expected)
+	return marshalFinite(m.Expected)
 }

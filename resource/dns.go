@@ -73,7 +73,7 @@ func (d *DNS) GetResolve() string {
 }
 
 func (d *DNS) Validate(ctx context.Context, sys *system.System) []TestResult {
-	ctx = withID(ctx, d.ID())
+	ctx = ctxOrBackground(ctx)
 	skip := d.Skip
 	if d.Timeout == 0 {
 		d.Timeout = 500
@@ -131,7 +131,7 @@ func NewDNS(sysDNS system.DNS, config util.Config) (*DNS, error) {
 // derive on its own -- Go generics have no way to pick "NewDNS" off
 // *system.System from a type parameter alone.
 func (d *DNS) fromSystem(sys *system.System, key string, config util.Config) (system.DNS, error) {
-	ctx := context.WithValue(context.Background(), idKey{}, key)
+	ctx := context.Background()
 	sysRes := sys.NewDNS(ctx, key, sys, config)
 	n, err := NewDNS(sysRes, config)
 	if err != nil {

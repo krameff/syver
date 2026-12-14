@@ -64,7 +64,7 @@ func (i *Interface) GetName() string {
 }
 
 func (i *Interface) Validate(ctx context.Context, sys *system.System) []TestResult {
-	ctx = withID(ctx, i.ID())
+	ctx = ctxOrBackground(ctx)
 	skip := i.Skip
 	sysInterface := sys.NewInterface(ctx, i.GetName(), sys, util.Config{})
 
@@ -123,7 +123,7 @@ func NewInterface(sysInterface system.Interface, config util.Config) (*Interface
 // derive on its own -- Go generics have no way to pick "NewInterface" off
 // *system.System from a type parameter alone.
 func (i *Interface) fromSystem(sys *system.System, key string, config util.Config) (system.Interface, error) {
-	ctx := context.WithValue(context.Background(), idKey{}, key)
+	ctx := context.Background()
 	sysRes := sys.NewInterface(ctx, key, sys, config)
 	n, err := NewInterface(sysRes, config)
 	if err != nil {

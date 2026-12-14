@@ -12,6 +12,26 @@ import (
 	"github.com/krameff/syver/util"
 )
 
+// logLevels are the levels --log-level accepts, lowest first. The flag's
+// Validator and setLogLevelTo both read this list.
+var logLevels = []logutils.LogLevel{"TRACE", "DEBUG", "INFO", "WARN", "ERROR"}
+
+// ValidateLogLevel rejects a --log-level that is not one of logLevels. Case
+// does not matter: setLogLevelTo upper-cases the value before matching it. It
+// is the flag's Validator on the root command and on serve.
+func ValidateLogLevel(level string) error {
+	for _, lvl := range logLevels {
+		if strings.EqualFold(string(lvl), level) {
+			return nil
+		}
+	}
+	names := make([]string, len(logLevels))
+	for i, lvl := range logLevels {
+		names[i] = string(lvl)
+	}
+	return fmt.Errorf("unsupported log level %q; valid levels, in any case: %s", level, strings.Join(names, ", "))
+}
+
 func setLogLevel(c *util.Config) error {
 	return setLogLevelTo(c, os.Stderr)
 }
@@ -21,7 +41,7 @@ func setLogLevel(c *util.Config) error {
 // it with log.SetOutput.
 func setLogLevelTo(c *util.Config, w io.Writer) error {
 	filter := &logutils.LevelFilter{
-		Levels:   []logutils.LogLevel{"TRACE", "DEBUG", "INFO", "WARN", "ERROR"},
+		Levels:   logLevels,
 		MinLevel: logutils.LogLevel("INFO"),
 		Writer:   w,
 	}

@@ -433,7 +433,7 @@ func TestPkgBaselineReadd(t *testing.T) {
 		built := &PkgBaseline{}
 		_, err := built.fromSystem(sys, "", cfg)
 		require.NoError(t, err)
-		require.NoError(t, UpsertLive(&m, built))
+		require.NoError(t, UpsertLive(&m, built, AddYAML))
 		return m["rpm"]
 	}
 	existing := func(mode string, versions map[string][]string) PkgBaselineMap {
@@ -491,7 +491,7 @@ func TestPkgBaselineReadd(t *testing.T) {
 	})
 	t.Run("AppendSysResource keeps policy too", func(t *testing.T) {
 		m := existing("newer", map[string][]string{"bash": {"5.2"}})
-		got, err := m.AppendSysResource("", sys, util.Config{})
+		got, err := m.AppendSysResource("", sys, util.Config{}, AddYAML)
 		require.NoError(t, err)
 		assert.Equal(t, []string{"kernel-*"}, got.Ignore)
 		assert.Equal(t, "newer", got.VersionMatch)

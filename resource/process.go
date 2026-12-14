@@ -63,7 +63,7 @@ func (p *Process) GetComm() string {
 }
 
 func (p *Process) Validate(ctx context.Context, sys *system.System) []TestResult {
-	ctx = withID(ctx, p.ID())
+	ctx = ctxOrBackground(ctx)
 	skip := p.Skip
 	sysProcess := sys.NewProcess(ctx, p.GetComm(), sys, util.Config{})
 
@@ -113,7 +113,7 @@ func NewProcess(sysProcess system.Process, config util.Config) (*Process, error)
 // derive on its own -- Go generics have no way to pick "NewProcess" off
 // *system.System from a type parameter alone.
 func (p *Process) fromSystem(sys *system.System, key string, config util.Config) (system.Process, error) {
-	ctx := context.WithValue(context.Background(), idKey{}, key)
+	ctx := context.Background()
 	sysRes := sys.NewProcess(ctx, key, sys, config)
 	n, err := NewProcess(sysRes, config)
 	if err != nil {

@@ -1,7 +1,6 @@
 package matchers
 
 import (
-	"encoding/json"
 	"fmt"
 
 	"github.com/onsi/gomega/matchers"
@@ -50,7 +49,7 @@ func (m *BeNumericallyMatcher) NegatedFailureResult(actual interface{}) MatcherR
 func (m *BeNumericallyMatcher) MarshalJSON() ([]byte, error) {
 	j := make(map[string]interface{})
 	j[m.Comparator] = m.CompareTo[0]
-	return json.Marshal(j)
+	return marshalFinite(j)
 }
 
 func strToSymbol(s string) (string, error) {

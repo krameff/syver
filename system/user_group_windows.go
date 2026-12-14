@@ -2,7 +2,6 @@ package system
 
 import (
 	"fmt"
-	"os/user"
 	"syscall"
 	"unsafe"
 
@@ -13,7 +12,7 @@ import (
 // the same way for every account. See membershipGroups for why the process
 // token is not used, even for the account running syver.
 func (u *DefUser) Groups() ([]string, error) {
-	usr, err := user.Lookup(u.username)
+	usr, err := u.entry()
 	if err != nil {
 		return nil, err
 	}

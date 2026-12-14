@@ -2,13 +2,18 @@ package system
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 
 	"github.com/krameff/syver/util"
 )
+
+// initDir holds the init scripts. A variable so tests can point it elsewhere.
+var initDir = "/etc/init.d"
 
 type ServiceInit struct {
 	windowsOnlyServiceAttrs // FEAT-014: the six Windows-only attributes, as errors
@@ -41,7 +46,7 @@ func (s *ServiceInit) Exists() (bool, error) {
 	if invalidService(s.service) {
 		return false, nil
 	}
-	if _, err := os.Stat(fmt.Sprintf("/etc/init.d/%s", s.service)); err == nil {
+	if _, err := os.Stat(filepath.Join(initDir, s.service)); err == nil {
 		return true, err
 	}
 	return false, nil
@@ -80,10 +85,29 @@ func (s *ServiceInit) Running() (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	if cmd.Status == 0 {
-		return true, cmd.Err
+	if errors.Is(cmd.Err, exec.ErrNotFound) {
+		// No `service` command (macOS, a container without openrc): ask the
+		// init script itself, and a service with no script is not running.
+		exists, err := s.Exists()
+		if err != nil || !exists {
+			return false, err
+		}
+		cmd, err = runHelperCommand(s.ctx, filepath.Join(initDir, s.service), "status")
+		if err != nil {
+			return false, err
+		}
 	}
-	return false, nil
+	return statusRunning(cmd)
+}
+
+// statusRunning reads a `status` command's answer: running if it exited 0. A
+// command that never started has status 0 too, and is an error, never running.
+func statusRunning(cmd *util.Command) (bool, error) {
+	var exitErr *exec.ExitError
+	if cmd.Err != nil && !errors.As(cmd.Err, &exitErr) {
+		return false, cmd.Err
+	}
+	return cmd.Status == 0, nil
 }
 
 func initServiceRunLevels(service string) ([]string, error) {

@@ -74,7 +74,7 @@ func (m *Mount) GetMountPoint() string {
 }
 
 func (m *Mount) Validate(ctx context.Context, sys *system.System) []TestResult {
-	ctx = withID(ctx, m.ID())
+	ctx = ctxOrBackground(ctx)
 	skip := m.Skip
 
 	if m.Timeout == 0 {
@@ -159,7 +159,7 @@ func NewMount(sysMount system.Mount, config util.Config) (*Mount, error) {
 // derive on its own -- Go generics have no way to pick "NewMount" off
 // *system.System from a type parameter alone.
 func (m *Mount) fromSystem(sys *system.System, key string, config util.Config) (system.Mount, error) {
-	ctx := context.WithValue(context.Background(), idKey{}, key)
+	ctx := context.Background()
 	sysRes := sys.NewMount(ctx, key, sys, config)
 	n, err := NewMount(sysRes, config)
 	if err != nil {

@@ -27,6 +27,15 @@ func loadSyverConfigWithDiscover(ctx context.Context, c *util.Config) (*SyverCon
 	if err != nil {
 		return nil, err
 	}
+	// Interrupted while discovery ran: a check cut short reads as not
+	// discovered, so the spec would render with the wrong registers and run
+	// the wrong checks. Stop instead. Only validate's path does this; serve
+	// shuts down on the same signal, and render checks for it itself.
+	if discovered != nil {
+		if err := ctx.Err(); err != nil {
+			return nil, fmt.Errorf("discovery interrupted: %w", err)
+		}
+	}
 	return getSyverConfig(c.VarsFiles, c.VarsInline, c.Spec, discovered)
 }
 

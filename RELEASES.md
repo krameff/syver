@@ -28,8 +28,8 @@ signature look like a bad one.**
 | What | Signed by | Key |
 | --- | --- | --- |
 | Git tags | the maintainer's own key | `5154CE6E4F8712D87B9C870DCC071079D4E84F77` |
-| Release artifacts: `SHA256SUMS`, the SBOMs (`.sig`) | the project signing key, published as [`krameff-syver-key.asc`](krameff-syver-key.asc) | `CD218D529C95DC65A71F18D84C9E5095CABE5092` |
-| Release artifacts from v0.20.0: `SHA256SUMS`, the SBOMs (`.rsa.sig`) | the project RSA-4096 key, for FIPS-mode gpg, published as [`krameff-syver-key-rsa.asc`](krameff-syver-key-rsa.asc) | `AC1C7F6FEC28F09F8DCF352DDBEADDD13E62F866` |
+| Release artifacts v0.7.0 to v0.23.0: `SHA256SUMS`, the SBOMs (`.sig`) | the project signing key, published as [`krameff-syver-key.asc`](krameff-syver-key.asc) | `CD218D529C95DC65A71F18D84C9E5095CABE5092` |
+| Release artifacts from v0.20.0: `SHA256SUMS`, the SBOMs (`.rsa.sig`) | the project RSA-4096 key, which also works with FIPS-mode gpg, published as [`krameff-syver-key-rsa.asc`](krameff-syver-key-rsa.asc) | `AC1C7F6FEC28F09F8DCF352DDBEADDD13E62F866` |
 
 So importing `krameff-syver-key.asc` and then running `git verify-tag` will
 report that it has no public key for the signature. That is expected, not a
@@ -61,6 +61,7 @@ artifacts and signatures always correspond to the tag as it now stands.
 
 ## Contents
 
+* [v0.23.0 - Correctness fixes, clean output streams and safe add output](#v0230---correctness-fixes-clean-output-streams-and-safe-add-output)
 * [v0.22.0 - FIPS 140-3 mode reporting, IPv4 listeners and regex warnings](#v0220---fips-140-3-mode-reporting-ipv4-listeners-and-regex-warnings)
 * [v0.21.0 - Serve over HTTPS, discovery under render and serve](#v0210---serve-over-https-discovery-under-render-and-serve)
 * [v0.20.0 - Package baselines and syver-version](#v0200---package-baselines-and-syver-version)
@@ -91,13 +92,60 @@ artifacts and signatures always correspond to the tag as it now stands.
 
 ---
 
-## v0.22.0 - FIPS 140-3 mode reporting, IPv4 listeners and regex warnings
+## v0.23.0 - Correctness fixes, clean output streams and safe add output
 
 | Field | Value |
 | --- | --- |
 | Released | pending |
-| Tag | pending |
+| Tag | `v0.23.0`, annotated and signed with the MAINTAINER key `5154CE6E...D4E84F77`. Artifacts are signed with the PROJECT keys `CD218D52...CABE5092` (`.sig`, for the last time) and `AC1C7F6F...3E62F866` (`.rsa.sig`) |
 | Commit | pending |
+| Base | krameff/goss v0.6.0 |
+| Integration branch | `devel`, in this merge order: four Dependabot updates (PRs #170 to #173), `docs/0.22.0-shipped` (PR #174), `fix/resource-correctness` (PR #175), `fix/dns-test-windows-clock` (PR #176), `fix/user-group-nss` (PR #177), `docs/readme-visibility` (PR #178), `fix/output-and-cli` (PR #179), `fix/install-and-test-gaps` (PR #180), `fix/signed-wrappers` (PR #181), `fix/cli-streams-exit-codes` (PR #182), `deps/gjson-dns-gopsutil` (PR #183), `fix/process-snapshot-race` (PR #184), `fix/release-signing-hardening` (PR #185), `fix/macos-sigint-rekill` (PR #186), `fix/sigint-review-followups` (PR #187), `deps/go1.27.5` (PR #193), `docs/ed25519-sig-notice` (PR #194), then `fix/dcsyver-validate-directly` (PR #195) |
+| Scope | pending |
+| Changelog | [0.23.0](CHANGELOG.md#0230-based-on-krameffgoss-v060---fixes) |
+
+A minor release of fixes, with no new spec syntax. `syver add` and
+`syver autoadd` now write a `{{` recorded from the host as `` {{`{{`}} ``,
+so host data can no longer run as a template when the spec is next read,
+and a spec holding a second YAML document is refused instead of having the
+rest ignored. `dcsyver` and `dcgoss` validate the spec file directly, as
+`dsyver` does; `install.sh` does not install them, so replace them by hand.
+The CLI keeps stdout for the result alone under every machine-readable
+format, usage errors exit 2, an interrupt exits 130 or 143, and `nagios`
+reports UNKNOWN when the spec cannot be read. `install.sh` checks the
+release signature and the wrapper scripts, which the signed checksum file
+now lists. `addr`, `dns`, `service`, `user`, `group`, `process` and the
+`json` and `structured` outputs each get correctness fixes listed in the
+changelog. Built with Go 1.27.5, a security release. This is the last
+release signed with the Ed25519 key; releases are immutable on GitHub from
+this one on. The set of published binaries is unchanged.
+
+**Suites run on** pending.
+
+**Audit content compared against v0.22.0** on 2026-12-12, on the release
+tree (`fix/dcsyver-validate-directly` with `devel` at `f0eaf2b` merged), over
+every Linux ansible-lockdown `-Audit` repository, run as root as in
+production. In the 19 audits that load, every check gave the same result.
+Two RHEL9-STIG-Audit checks that walk the whole disk (`pkg_crypto_hash`,
+`stickybit_public_dirs`) differed on the first run and matched on a rerun,
+so they reflect host state, not Syver. UBUNTU24-CIS-Audit now loads, 1042
+checks. RHEL8-STIG-Audit still fails on its own content (a variable missing
+from `vars/`), the same way under 0.22.0. One repository has no spec yet.
+Windows11-CIS-Audit, at `27e1742`, on a Windows 11 host: 1391 checks, every
+one the same as under 0.22.0. RHEL7, UBUNTU18 and AMAZON2 audits are end of
+life and are not part of the comparison.
+
+**Verified after the push**: pending.
+
+---
+
+## v0.22.0 - FIPS 140-3 mode reporting, IPv4 listeners and regex warnings
+
+| Field | Value |
+| --- | --- |
+| Released | 2026-11-27 |
+| Tag | `v0.22.0`, annotated and signed with the MAINTAINER key `5154CE6E...D4E84F77`. Artifacts are signed with the PROJECT keys `CD218D52...CABE5092` (`.sig`) and `AC1C7F6F...3E62F866` (`.rsa.sig`) |
+| Commit | `0d9d95a`, the `devel` -> `main` merge commit from PR #169 |
 | Base | krameff/goss v0.6.0 |
 | Integration branch | `devel`, in this merge order: the 0.21.0 release record (PR #155), `feature/fips-state` (PR #156), `feature/port-dual-stack` (PR #157), `fix/port-host-proc-windows` (PR #158), `deps/gjson-1.20.6` (PR #159), `fix/dcsyver-leaves-container` (PR #160), `feature/port-mapped-ipv4` (PR #161), `feature/unterminated-regex-warning` (PR #162), `docs/readme-refresh` (PR #163), `docs/0.22.0` (PR #164), `fix/procmap-error` (PR #165), `deps/sergi-go-diff` (PR #166), `deps/trivy-gjson` (PR #167), then `docs/0.22.0-gate` |
 | Scope | 15 commits (excluding merges), 56 files, +4719 / -506, measured at `devel` `9531290` against `v0.21.0`, before `docs/0.22.0-gate` |
@@ -140,7 +188,29 @@ In the 19 audits that run, every check gave the same result. Five audits do
 not load under v0.21.0 either (duplicate YAML keys, or a variable missing
 from `vars/`) and fail the same way under 0.22.0; in one of them the new
 unterminated-regex warning names three patterns. One repository has no spec
-yet.
+yet. After the release, two audits were rerun on their newer upstream
+content: RHEL10-CIS-Audit at `6c478d7` (944 checks) and UBUNTU24-CIS-Audit
+at `64b5e3b` (1042 checks, its missing-option fault fixed upstream), with
+every check giving the same result. RHEL7 audits are end of life and are no
+longer part of the comparison.
+
+**Verified after the push**, against the published release rather than the
+build log. The tag is an annotated tag object on `0d9d95a` with a good
+signature from the maintainer key, and its tree is identical to `devel` at
+`0bae5c5`, which differs from the tested `9531290` only by this file. The
+goldens on that tree are byte-identical to v0.21.0, and were captured from it
+as the new baseline. The release carries 47 assets, the same names as
+0.21.0. With each project key imported alone into an empty keyring, the
+checksum file and all seven SBOMs verify against the Ed25519 key through
+`.sig` and against the RSA key through `.rsa.sig`; neither signature
+verifies with the other key. Both key files in the release assets are
+byte-identical to the ones in the tag. The checksum for `syver-linux-amd64`
+matches, its embedded build information shows go1.27.4, revision `0d9d95a`,
+an unmodified tree, `tidwall/gjson` 1.20.7, `tidwall/pretty` 1.3.1 and
+`sergi/go-diff` 1.4.5, and it reports `syver version 0.22.0` with
+`fips140: mode=off module=none`. `ghcr.io/krameff/syver:v0.22.0` and
+`:latest` resolve to the same image index, for linux/amd64 and linux/arm64,
+annotated with revision `0d9d95a` and version `0.22.0`.
 
 ---
 

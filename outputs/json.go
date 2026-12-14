@@ -6,11 +6,9 @@ import (
 	"fmt"
 	"io"
 	"log"
-	"math"
-	"reflect"
-	"strconv"
 	"time"
 
+	"github.com/krameff/syver/matchers"
 	"github.com/krameff/syver/resource"
 	"github.com/krameff/syver/util"
 )
@@ -39,7 +37,6 @@ func (r Json) Output(w io.Writer, results <-chan []resource.TestResult,
 	testCount := 0
 	failed := 0
 	skipped := 0
-	renderFailed := false
 	var resultsOut []map[string]any
 	for resultGroup := range results {
 		for _, testResult := range resultGroup {
@@ -60,8 +57,15 @@ func (r Json) Output(w io.Writer, results <-chan []resource.TestResult,
 			}
 			m, err := struct2map(testResult)
 			if err != nil {
+				// Still unrenderable after the non-finite retry. Report it as
+				// a failed entry naming the result, rather than dropping it
+				// and leaving test-count short.
 				log.Printf("[ERROR] json output: cannot render result %s %s: %v", testResult.ResourceType, testResult.ResourceId, err)
-				renderFailed = true
+				if testResult.Result != resource.FAIL {
+					failed++
+				}
+				resultsOut = append(resultsOut, unrenderableEntry(testResult, err))
+				testCount++
 				continue
 			}
 			m["successful"] = testResult.Result != resource.FAIL
@@ -100,9 +104,6 @@ func (r Json) Output(w io.Writer, results <-chan []resource.TestResult,
 	resstr := string(j)
 	fmt.Fprintln(w, resstr)
 
-	if renderFailed {
-		return 1
-	}
 	if failed > 0 {
 		log.Printf("[DEBUG] FAIL SUMMARY: %s", resstr)
 		return 1
@@ -110,6 +111,24 @@ func (r Json) Output(w io.Writer, results <-chan []resource.TestResult,
 
 	log.Printf("[DEBUG] OK SUMMARY: %s", resstr)
 	return 0
+}
+
+// unrenderableEntry is what json writes in place of a result it cannot
+// encode: enough to say which check it was, marked failed, with the reason.
+func unrenderableEntry(tr resource.TestResult, err error) map[string]any {
+	return map[string]any{
+		"resource-type": tr.ResourceType,
+		"resource-id":   tr.ResourceId,
+		"property":      tr.Property,
+		"title":         tr.Title,
+		"successful":    false,
+		"result":        resource.FAIL,
+		"err":           unrenderableReason(err),
+	}
+}
+
+func unrenderableReason(err error) string {
+	return fmt.Sprintf("cannot render result: %v", err)
 }
 
 func struct2map(tr resource.TestResult) (map[string]any, error) {
@@ -152,50 +171,8 @@ func jsonSafeResult(tr resource.TestResult) resource.TestResult {
 }
 
 // jsonSafe copies v, replacing NaN and infinite floats with their string form
-// ("NaN", "+Inf", "-Inf") anywhere inside slices, arrays and string-keyed maps.
+// ("NaN", "+Inf", "-Inf"); see matchers.JSONSafe, which the matchers' own
+// MarshalJSON methods use too, so both write the same strings.
 func jsonSafe(v any) any {
-	if v == nil {
-		return nil
-	}
-	return jsonSafeValue(reflect.ValueOf(v))
-}
-
-func jsonSafeValue(rv reflect.Value) any {
-	switch rv.Kind() {
-	case reflect.Float32, reflect.Float64:
-		if f := rv.Float(); math.IsNaN(f) || math.IsInf(f, 0) {
-			return strconv.FormatFloat(f, 'g', -1, 64)
-		}
-	case reflect.Interface, reflect.Pointer:
-		if rv.IsNil() {
-			return nil
-		}
-		return jsonSafeValue(rv.Elem())
-	case reflect.Slice, reflect.Array:
-		if rv.Kind() == reflect.Slice && rv.IsNil() {
-			return nil
-		}
-		if rv.Type().Elem().Kind() == reflect.Uint8 {
-			break
-		}
-		out := make([]any, rv.Len())
-		for i := range out {
-			out[i] = jsonSafeValue(rv.Index(i))
-		}
-		return out
-	case reflect.Map:
-		if rv.Type().Key().Kind() != reflect.String {
-			break
-		}
-		if rv.IsNil() {
-			return nil
-		}
-		out := make(map[string]any, rv.Len())
-		iter := rv.MapRange()
-		for iter.Next() {
-			out[iter.Key().String()] = jsonSafeValue(iter.Value())
-		}
-		return out
-	}
-	return rv.Interface()
+	return matchers.JSONSafe(v)
 }

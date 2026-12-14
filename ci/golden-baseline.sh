@@ -58,6 +58,14 @@
 #              validate.go derives (see the TypeName note in the FEAT-007 spec).
 #   add/       one `syver add` per addable type + `autoadd`. Directly exercises the
 #              per-type AppendSysResource path the descriptor table replaces.
+#   errors/    the paths where validate does not simply pass or fail: a spec that
+#              cannot be read (every format), --retry-timeout running out, usage
+#              errors and unknown commands. stdout, stderr and the exit code go
+#              to separate files (<case>.stdout, .stderr, .rc), because which
+#              stream a line lands on is part of the contract here and `2>&1`
+#              would hide it. No signals (timing-dependent) and no retry that
+#              eventually passes (needs a background writer); unit tests cover
+#              both.
 #
 # Durations are normalised to <DUR> -- same idea as sanitizeOutput in matcher_test.go.
 
@@ -103,7 +111,7 @@ go build -o "$BIN" ./cmd/syver
 #
 # A gate that cannot see a deletion is worse than no gate, because it is
 # believed. Keep this list in step with the `find` in the manifest step below.
-for d in validate render add render-vars work; do
+for d in validate errors render add render-vars work; do
   rm -rf "${OUT:?}/$d"
 done
 rm -f "$OUT/MANIFEST.sha256"
@@ -161,6 +169,49 @@ for spec in passing failing meta skipped; do
     echo "exit=$code" >> "$f"
   done
 done
+
+# ---- errors: stdout, stderr and exit code kept apart ---------------------------
+mkdir -p "$OUT/errors"
+# _err <case> <command...>: run the command with no stdin and record its stdout,
+# stderr and exit code in three files. Both streams go through sanitize(); the
+# normalise step below also covers this directory, for log timestamps.
+_err() {
+  local f="$OUT/errors/$1"; shift
+  local rc
+  set +e
+  "$@" > "$f.stdout.raw" 2> "$f.stderr.raw" < /dev/null
+  rc=$?
+  set -e
+  sanitize < "$f.stdout.raw" > "$f.stdout"
+  sanitize < "$f.stderr.raw" > "$f.stderr"
+  rm -f "$f.stdout.raw" "$f.stderr.raw"
+  echo "exit=$rc" > "$f.rc"
+}
+missing=ci/fixtures/no-such-spec.yaml
+failing=internal/syver/testdata/failing.goss.yaml
+passing=internal/syver/testdata/passing.goss.yaml
+# A spec that cannot be read, under every format (discovery included).
+for fmt in discovery documentation json junit nagios prometheus rspecish structured tap silent; do
+  _err "load-failure.$fmt" "$BIN" -g "$missing" validate --no-color --format "$fmt"
+done
+# --retry-timeout running out on a failing spec. Each attempt takes
+# milliseconds, so 2s with a 1s sleep is three attempts on any idle host.
+for fmt in json junit rspecish nagios; do
+  _err "retry-timeout.$fmt" "$BIN" -g "$failing" validate --no-color --format "$fmt" -r 2s -s 1s
+done
+# prometheus exits 0 on a failing run, so it is never retried.
+_err "retry-timeout.prometheus" "$BIN" -g "$failing" validate --no-color --format prometheus -r 3s -s 1s
+# Usage errors: unknown flags, bad flag values, a bad value from the
+# environment, unknown commands.
+_err "usage.root-unknown-flag"   "$BIN" --bogus
+_err "usage.validate-unknown-flag" "$BIN" -g "$passing" validate --bogus
+_err "usage.max-concurrent-0"    "$BIN" -g "$passing" validate --no-color --max-concurrent 0
+_err "usage.vars-inline-bad"     "$BIN" -g "$passing" validate --no-color --vars-inline '{bad'
+_err "usage.env-max-concurrent-0" env SYVER_MAX_CONCURRENT=0 "$BIN" -g "$passing" validate --no-color
+_err "usage.format-bogus"        "$BIN" -g "$passing" validate --no-color --format bogus
+_err "usage.log-level-bogus"     "$BIN" -L bogus -g "$passing" validate --no-color
+_err "usage.unknown-command"     "$BIN" nosuchcmd
+_err "usage.add-unknown-type"    "$BIN" add nosuchtype
 
 # ---- render: every spec in the tree ------------------------------------------
 mkdir -p "$OUT/render"
@@ -236,7 +287,7 @@ cp "$OUT/work/aa.yaml" "$OUT/add/autoadd.yaml" 2>/dev/null || true
 # .actual paths whole. Reverse these two and every .actual path normalises to
 # "<OUT>.actual", making every verify fail with a diff that looks like a real
 # behaviour change. Do not sort these -e expressions.
-find "$OUT/validate" "$OUT/render" "$OUT/add" -type f -print0 | xargs -0 sed -i -E \
+find "$OUT/validate" "$OUT/errors" "$OUT/render" "$OUT/add" -type f -print0 | xargs -0 sed -i -E \
   -e "s#${OUT}#<OUT>#g" \
   -e "s#${BASE:-__nomatch__}#<OUT>#g" \
   -e 's#[0-9]{4}/[0-9]{2}/[0-9]{2} [0-9]{2}:[0-9]{2}:[0-9]{2}#<TS>#g' \
@@ -249,7 +300,7 @@ find "$OUT/validate" "$OUT/render" "$OUT/add" -type f -print0 | xargs -0 sed -i 
 # it would have sat there looking like coverage while proving nothing. If you add
 # another output directory, add it here in the same commit or it is decoration.
 # `work/` is deliberately absent -- it is the scratch tree `add` writes into.
-( cd "$OUT" && find validate render add render-vars -type f | sort | xargs sha256sum > MANIFEST.sha256 )
+( cd "$OUT" && find validate errors render add render-vars -type f | sort | xargs sha256sum > MANIFEST.sha256 )
 count=$(wc -l < "$OUT/MANIFEST.sha256")
 
 if [ "$MODE" = capture ]; then

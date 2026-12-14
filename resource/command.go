@@ -73,7 +73,7 @@ func (c *Command) GetExec() string {
 const defaultCommandTimeoutMs = 10000
 
 func (c *Command) Validate(ctx context.Context, sys *system.System) []TestResult {
-	ctx = withID(ctx, c.ID())
+	ctx = ctxOrBackground(ctx)
 	skip := c.Skip
 
 	// <= 0, not == 0. A negative `timeout:` used to fail instantly with a bogus
@@ -172,7 +172,7 @@ func readerToSlice(reader io.Reader) []string {
 // derive on its own -- Go generics have no way to pick "NewCommand" off
 // *system.System from a type parameter alone.
 func (c *Command) fromSystem(sys *system.System, key string, config util.Config) (system.Command, error) {
-	ctx := context.WithValue(context.Background(), idKey{}, key)
+	ctx := context.Background()
 	sysRes := sys.NewCommand(ctx, key, sys, config)
 	n, err := NewCommand(sysRes, config)
 	if err != nil {

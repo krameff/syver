@@ -1,8 +1,6 @@
 package matchers
 
 import (
-	"encoding/json"
-
 	"github.com/onsi/gomega/matchers"
 )
 
@@ -37,5 +35,5 @@ func (m *HaveKeyMatcher) NegatedFailureResult(actual interface{}) MatcherResult 
 func (m *HaveKeyMatcher) MarshalJSON() ([]byte, error) {
 	j := make(map[string]interface{})
 	j["have-key"] = m.Key
-	return json.Marshal(j)
+	return marshalFinite(j)
 }

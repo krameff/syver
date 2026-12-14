@@ -13,6 +13,7 @@ import (
 	"unicode"
 
 	"github.com/fatih/color"
+	"github.com/krameff/syver/matchers"
 	"github.com/krameff/syver/resource"
 	"github.com/krameff/syver/util"
 )
@@ -159,6 +160,13 @@ func prettyPrint(i interface{}, indent bool) string {
 	encoder.SetEscapeHTML(false)
 	var b []byte
 	err := encoder.Encode(i)
+	if err != nil {
+		// NaN or an infinity (a YAML .nan or .inf), or a map key JSON
+		// cannot name: write the same text json output uses ("+Inf",
+		// "NaN") rather than the encoder's error.
+		buffer.Reset()
+		err = encoder.Encode(matchers.JSONSafe(i))
+	}
 	if err == nil {
 		b = buffer.Bytes()
 	} else {
@@ -290,6 +298,38 @@ func IsValidFormat(f string) bool {
 	}
 
 	return false
+}
+
+// errorsToStdoutFormats are the formats whose errors validate prints on stdout,
+// next to the result: the human formats, and nagios, which reads its long
+// output from stdout. Every other format keeps stdout for the result alone.
+// Keep in step with TestStreamClassificationCoversEveryFormat.
+var errorsToStdoutFormats = map[string]bool{
+	"documentation": true,
+	"nagios":        true,
+	"rspecish":      true,
+}
+
+// progressToStdoutFormats are the formats that print every --retry-timeout
+// attempt, and the "Retrying in" lines between them, on stdout. Every other
+// format prints one attempt's result and a line per earlier attempt on stderr.
+var progressToStdoutFormats = map[string]bool{
+	"documentation": true,
+	"rspecish":      true,
+}
+
+// ErrorsToStdout reports whether validate writes its error lines (a spec that
+// cannot be read, a retry that ran out, an interrupt) to stdout for format.
+// False for an unknown name.
+func ErrorsToStdout(format string) bool {
+	return errorsToStdoutFormats[format]
+}
+
+// ProgressToStdout reports whether validate --retry-timeout writes every
+// attempt and its retry progress to stdout for format. False for an unknown
+// name.
+func ProgressToStdout(format string) bool {
+	return progressToStdoutFormats[format]
 }
 
 func GetOutputer(name string) (Outputer, error) {

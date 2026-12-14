@@ -136,6 +136,48 @@ difference: under `serve` the `-l` alias belongs to
     * `pacman`
     * `rpm`
 
+### Exit codes
+
+| Condition | Exit code |
+| --- | --- |
+| All checks pass | 0 |
+| A check fails | 1 (`nagios`: 2; `prometheus`: 0) |
+| `prometheus` cannot write its output | 255 (-1 on Windows) |
+| `--retry-timeout` runs out while checks still fail | 3 (`nagios`: 2) |
+| The spec cannot be read | 78 (`nagios`: 3) |
+| Another error stops `validate` | 1 (`nagios`: 3) |
+| A usage error: unknown flag, bad flag value, bad value in an environment variable, unknown command, unknown `--format` or `--log-level` | 2 |
+| `validate` or `render` interrupted by SIGINT (Ctrl-C, or Ctrl-Break on Windows) | 130 |
+| `validate` or `render` interrupted by SIGTERM | 143 |
+| `serve` stopped by SIGINT or SIGTERM | 0 |
+| An error in `serve`, `render`, `add` or `autoadd` | 1 |
+| macOS or Windows without [`--use-alpha=1`](platforms.md) | 1 |
+
+`prometheus` never retries under `--retry-timeout`, because a failing run
+exits 0, and `discovery` ignores `--retry-timeout`.
+
+A usage error prints the error and a pointer to `--help` on stderr, and
+nothing on stdout. The pointer names the command whose flag was wrong, or
+`syver --help` for a bad environment value or an unknown command:
+
+```console
+$ syver validate --bogus
+Incorrect Usage: flag provided but not defined: -bogus
+Run 'syver validate --help' for usage.
+```
+
+A bad value in an environment variable that sets a global option, such as
+`SYVER_LOGLEVEL`, is reported for every command, `help` included.
+
+An interrupted `validate` keeps the results it has printed, with the
+interrupted checks reported as failed, and adds one
+`Error: interrupted (interrupt signal received)` line, or
+`(terminated signal received)` for SIGTERM. An interrupted `render`, an
+interrupted `validate --format discovery`, and a `validate` interrupted while
+its `discovery:` checks run print only that line. A second signal terminates the process at once, unless
+SIGINT was ignored when syver started, as it is for a background job of a
+non-interactive shell or under `nohup`; SIGTERM still works there.
+
 ## Commands
 
 Commands are the actions syver can run.
@@ -168,6 +210,21 @@ A sub-command *resource type* has to be provided when running `add`.
     syver add --exclude-attr home --exclude-attr shell user nobody
     syver a --exclude-attr '*' user nobody
     ```
+
+A `{{` that `add` records from the host, in a value or in a resource name, is
+written as `` {{`{{`}} ``, a template action whose output is `{{`, so the spec
+checks the literal text the host gave rather than running it as a
+[template](gossfile.md#templates). [`render`](#render) shows it as `{{`; the
+`Adding ...` line shows the name as it is written to the file. Entries written
+by earlier releases are not changed. To look for a `{{` you did not write on
+purpose, run `grep -n '{{' <spec>`. Run `syver add` again to rewrite an entry
+whose value holds one; an entry whose name holds one must be deleted by hand
+and added again, because the new name is written in the escaped form and does
+not replace the old entry.
+
+`add` refuses a spec that holds more than one
+[YAML document](gossfile.md#one-yaml-document-per-file) and leaves it as it
+was.
 
 #### Resources types
 
@@ -247,7 +304,7 @@ so top-level blocks it does not know, `x-` blocks and anchors are not kept.
 Automatically [adds](#add) all **existing** resources matching the provided argument.
 Several names can be given at once. If any name matches nothing, `autoadd` says
 which one and exits non-zero; the resources found for the other names are still
-written.
+written. A `{{` it records is written as `` {{`{{`}} ``, as by [`add`](#add).
 
 Will automatically add the following matching resources:
 * `file` - only if argument contains `/`
@@ -341,6 +398,13 @@ by including them with the `gossfile` directive.
     `discovery:` test declares is still an error. Cannot be combined with
     `--discover`.
 
+The output is the spec after its templates ran. `validate` renders a spec
+again when it reads it, so a `{{` in `render` output runs as a template on
+that second pass, whether it came from vars, a file, the environment, a
+literal written as `` {{`{{`}} `` or a value recorded by [`add`](#add). Pipe
+`render` output into `syver -g - validate` only when it holds no `{{`;
+otherwise validate the spec file itself.
+
 !!! example
     ```console
     $ cat goss_httpd_package.yaml
@@ -397,7 +461,13 @@ The end-point will return the test results in the format requested and an http s
 `serve` will look for a test suite in the same order as [validate](#validate)
 
 Sending a response is limited to 30 seconds once the checks have finished; the
-checks themselves are not time-limited.
+checks themselves are not time-limited. A `user` check on an account that is
+not in `/etc/passwd`, or a `group` check on one that is not in `/etc/group`, asks
+the host's directory through `getent`. If the directory is not answering, each
+such lookup gives up after about 35 seconds (see
+[timeout values](gossfile.md#command)), and the response waits for it. A `user`
+check that also asserts `groups` makes up to three lookups in a row, so a slow
+directory can hold it for about 105 seconds.
 
 !!! warning "The endpoint is unauthenticated"
 
@@ -420,7 +490,7 @@ checks themselves are not time-limited.
 :   Endpoint to expose (default: `/healthz`)
 
 `--format <format>`, `-f <format>`
-:   Output format, same as [validate](#validate)
+:   Output format, same as [validate](#validate) except `discovery`
 
 `--format-options <option>`, `-o <option>`
 :   Output format options, same as [validate](#validate). May be given more than once.
@@ -440,6 +510,8 @@ checks themselves are not time-limited.
 `--max-concurrent <num>`
 :   Max number of tests to run concurrently, at least 1. A lower value is
     rejected with an error.
+
+SIGINT or SIGTERM stops `serve` gracefully, and it exits 0.
 
 `--tls-cert <file>`
 :   Serve over HTTPS using this PEM certificate. The file can hold the full
@@ -517,13 +589,26 @@ You can also `Accept: application/json` to get back `application/json`.
     ```
 
 `validate` runs the syver test suite on your server. Prints an rspec-like (by default) output of test results.
-Exits with status 0 on success, non-0 otherwise, except with the `prometheus` and `discovery`
-formats described below.
+The exit status is listed under [Exit codes](#exit-codes).
+
+With `documentation` and `rspecish`, errors and `--retry-timeout` progress
+are printed on stdout with the results. With any other format, stdout holds
+only the result, and errors and `--retry-timeout` progress go to stderr,
+except that `nagios` prints its errors on stdout, where Nagios reads them.
+So with those formats an error loading the spec, whose text can quote spec
+or variable values, is printed on stderr. Log lines (`WARN`, `INFO`,
+`DEBUG`) always go to stderr. Lines on stderr are never coloured; lines on
+stdout follow `--color`/`--no-color` and, when neither is given, whether
+stdout is a terminal.
 
 `--format <format>`, `-f <format>`
 :   Output format. Can be one of:
     - `documentation` - Verbose test results
-    - `json` - Detailed test result on a single line (See `pretty` format option)
+    - `json` - Detailed test result on a single line (See `pretty` format option). A value
+      JSON cannot hold, an infinity or not-a-number (`.inf`, `.nan`), is written as the
+      string `"+Inf"`, `"-Inf"` or `"NaN"`, and a map key that is not text (`1`, `true`) as
+      its text form (`"1"`, `"true"`). A result that still cannot be written appears as a
+      failed entry naming the check and the reason
     - `structured` - Like `json`, but each result also carries a human-readable
       `summary-line` and `summary-line-compact`, and the document gains a
       `summary` object (`test-count`, `failed-count`, `total-duration`) plus a
@@ -544,7 +629,8 @@ formats described below.
       `<properties>` only under `<testsuite>`, reject them, and some CI systems (GitLab
       among them) accept the file but ignore the properties. `json` and `structured`
       carry `meta:` unflattened
-    - `nagios` - Nagios/Sensu compatible output /w exit code 2 for failures
+    - `nagios` - Nagios/Sensu compatible output /w exit code 2 for failures, and 3
+      (UNKNOWN) when the spec cannot be read or another error stops the run
     - `rspecish` **(default)** - Similar to rspec output
     - `tap`
     - `prometheus` - Prometheus compatible output. Exits 0 even when checks fail: the
@@ -591,12 +677,32 @@ as in `syver validate -L DEBUG`.
 :   Force color or disable color
 
 `--retry-timeout <timeout>`, `-r <timeout>`
-:   Retry on failure so long as elapsed + sleep time is less than this
+:   Retry on failure for up to this long after the first attempt starts.
+    After each failed attempt, syver sleeps for `--sleep`, or only for the
+    time left when that is shorter, and it never starts an attempt after
+    the deadline, so a retry can start at the deadline itself. With checks
+    that finish quickly, `-r 3s` with the default `--sleep 1s` tries at
+    about 0, 1, 2 and 3 seconds, and `-r 3s -s 5s` at about 0 and 3
+    seconds. Slower checks push each attempt later, so fewer fit. A run
+    that is still failing exits 3 (2 with `nagios`).
+
+    With `documentation` and `rspecish`, every attempt's result and a
+    `Retrying in` line between them are printed. With any other format, only
+    the last attempt's result is printed, so the output is one valid
+    document, and each earlier attempt gets one line on stderr:
+
+    ```console
+    Attempt #1: Count: 1, Failed: 1, Skipped: 0. Retrying in 1s (elapsed/timeout time: 0.002s/2s)
+    ```
+
+    `prometheus` exits 0 when checks fail, so it never retries, and
+    `discovery` ignores `--retry-timeout`.
 
     *default: `0`*
 
 `--sleep <duration>`, `-s <duration>`
-:   Time to sleep between retries
+:   Time to sleep between attempts. The sleep before the last retry is
+    shortened so that it does not pass the `--retry-timeout` deadline
 
     *default: `1s`*
 
@@ -656,6 +762,11 @@ picture, including the two cases that are deliberately exempt.
     $ echo $?
     2
     ```
+
+!!! note
+    `syver render | ssh remote-host 'syver -g - validate'` renders the spec
+    twice, the second time on the remote host. Use it only when the rendered
+    output holds no `{{` (see [`render`](#render)).
 
 ## Environment variables
 

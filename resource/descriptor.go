@@ -79,10 +79,19 @@ type Descriptor struct {
 	// matched as text patterns, line by line: the attributes Validate passes
 	// an io.Reader for. Nil for types with none.
 	// TestPatternAttrsMatchSystemReaders derives which types must set it from
-	// system.System.
+	// system.System. A resource that implements PatternAttrsProvider
+	// overrides this per resource.
 	PatternAttrs []string
 
 	Source Source
+}
+
+// PatternAttrsProvider is implemented by a resource whose pattern
+// attributes depend on its own settings, not only on its type: `matching`
+// reads its matches list as patterns only with as-reader: true. Where a
+// resource implements it, its answer replaces Descriptor.PatternAttrs.
+type PatternAttrsProvider interface {
+	PatternAttrs() []string
 }
 
 var (

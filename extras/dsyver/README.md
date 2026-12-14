@@ -37,7 +37,7 @@ container images
 
 ### Linux
 
-Follow the syver [installation instructions](https://github.com/krameff/syver#installation)
+Follow the syver [installation instructions](https://github.com/krameff/syver/blob/main/docs/installation.md)
 
 ### Mac OSX
 

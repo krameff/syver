@@ -72,7 +72,7 @@ func (p *Port) GetPort() string {
 }
 
 func (p *Port) Validate(ctx context.Context, sys *system.System) []TestResult {
-	ctx = withID(ctx, p.ID())
+	ctx = ctxOrBackground(ctx)
 	skip := p.Skip
 	sysPort := sys.NewPort(ctx, p.GetPort(), sys, util.Config{})
 
@@ -118,7 +118,7 @@ func NewPort(sysPort system.Port, config util.Config) (*Port, error) {
 // derive on its own -- Go generics have no way to pick "NewPort" off
 // *system.System from a type parameter alone.
 func (p *Port) fromSystem(sys *system.System, key string, config util.Config) (system.Port, error) {
-	ctx := context.WithValue(context.Background(), idKey{}, key)
+	ctx := context.Background()
 	sysRes := sys.NewPort(ctx, key, sys, config)
 	n, err := NewPort(sysRes, config)
 	if err != nil {

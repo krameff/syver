@@ -21,7 +21,7 @@ import (
 // must pass the check and reach the outputter trimmed. Covers the flag and
 // both environment variables, through validate's real flag set. The stand-in
 // Action calls syver.Validate directly, not the subcommand's own Action, so
-// the Windows alpha gate (fatalAlphaIfNeeded) never runs here.
+// the Windows alpha gate (alphaGate) never runs here.
 func TestPaddedFormatOptionsAreTrimmed(t *testing.T) {
 	dir := t.TempDir()
 	spec := filepath.Join(dir, "goss.yaml")

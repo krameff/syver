@@ -72,6 +72,17 @@ func (a *Matching) SetSkip()         { a.Skip = true }
 func (a *Matching) TypeKey() string  { return MatchingResourceKey }
 func (a *Matching) TypeName() string { return MatchingResourceName }
 
+// PatternAttrs implements PatternAttrsProvider. With as-reader: true,
+// Validate passes the content as an io.Reader and the matches list is read
+// as text patterns, line by line, like a file's contents; without it, the
+// list holds values compared as they are.
+func (a *Matching) PatternAttrs() []string {
+	if a.AsReader {
+		return []string{"matches"}
+	}
+	return nil
+}
+
 // FIXME: Can this be refactored?
 func (r *Matching) GetTitle() string { return r.Title }
 func (r *Matching) GetMeta() meta    { return r.Meta }

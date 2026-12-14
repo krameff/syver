@@ -69,5 +69,13 @@ func (u *DefUser) Groups() ([]string, error) {
 		return nil, err
 	}
 
+	// An account the passwd file does not list takes its groups from the
+	// directory, on Linux and the BSDs; see directoryGroups.
+	if groups, ok, err := u.directoryGroups(); err != nil {
+		return nil, err
+	} else if ok {
+		return groups, nil
+	}
+
 	return groupsForUser(u.username, pgid, grp)
 }

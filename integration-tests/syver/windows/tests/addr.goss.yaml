@@ -25,4 +25,3 @@ addr:
   tcp://127.0.0.1:135:
     reachable: true
     timeout: 1000
-    local-address: true

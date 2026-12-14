@@ -1,5 +1,232 @@
 # Changelog
 
+## 0.23.0 based on krameff/goss v0.6.0 - fixes
+
+- `addr`, `dns` and `service` fixes
+  - An `addr` check whose `local-address` is not an IP address, such as
+    `yes` or a mistyped address, now fails with an error naming the value.
+    So does an IP address this host cannot dial from: one not assigned to
+    any of its interfaces (including one a host binds without listing it,
+    such as through a Linux AnyIP route), a zone that names no interface, or
+    an address of the other IP family to the target. Before, the first dialled from any
+    address and the second read as not reachable, so either could pass.
+    `true` and `false` keep dialling from any address, as they always have,
+    and log a warning. Link-local IPv6 addresses with a zone, such as
+    `fe80::1%eth0`, are now accepted and dial from that zone
+  - A `dns` check with `server` asks again over TCP when the answer is too
+    large for UDP, so a large record no longer reads as not resolvable.
+    When one of the `A` and `AAAA` queries fails and the other has no
+    answer, the check reports the error instead of not resolvable.
+    Timeouts and errors reaching the server now name the record type, the
+    name and the server
+  - `service` checks, `syver add service` and `syver autoadd` on hosts
+    without a `service` command (minimal containers, OpenRC without the
+    compatibility wrapper) now ask the init script directly. On macOS,
+    which has no init scripts, a service now reports not running instead
+    of an error
+- `user` and `group` checks find directory accounts
+  - `user` and `group` checks on Linux and the BSDs now find accounts
+    that only LDAP, SSSD or another directory service knows about. When
+    the local files do not have an account, Syver asks the host's own
+    lookup (`getent`). Before, the release binaries reported such accounts
+    as not existing, and `syver add user` wrote `exists: false`. Local
+    accounts give the same results as before. `exists: false` still
+    cannot tell a missing account from an unreachable directory, and an
+    account in `/etc/passwd` still takes its `groups` from `/etc/group`
+    only. A directory that does not answer fails the check with an error
+    after about 35 seconds for each lookup, and a `user` check with
+    `groups` makes up to three. macOS and Windows are unchanged
+- `json` and `structured` output, `--retry-timeout` and the regex warning
+  - `--format json` and `structured` no longer drop a result whose expected
+    value is infinite or not a number (`.inf`, `.nan`) inside a matcher such
+    as `contain-element`, `consist-of` or `have-key`. Before, json left the
+    result out of its list and its count, and structured printed nothing at
+    all. Such values are now written as `"+Inf"`, `"-Inf"` or `"NaN"`. A
+    result that still cannot be written appears as a failed entry naming
+    the check and the reason
+  - A passing check whose expected or found value is a map with keys that
+    are not text, such as `{1: .inf}` or `{true: a}`, used to make `json`
+    and `structured` fail the run (exit 1) even though every check passed.
+    Such keys are now written as text (`"1"`, `"true"`), the check shows as
+    passing, and the run exits 0
+  - Failure messages in the text formats (`rspecish`, `documentation`,
+    `junit`, `nagios`, `tap`) and the `summary-line` fields of `json` and
+    `structured` now show `+Inf`, `-Inf` and `NaN` instead of an encoder
+    error such as `json: unsupported value: +Inf`
+  - `structured` now reports `"successful": true` for passing and skipped
+    results. It was false on every result
+  - `validate --retry-timeout` now keeps retrying until the timeout instead
+    of stopping up to one `--sleep` early. The sleep before the last retry
+    is shortened to the time left, so a retry can start at the timeout but
+    never after it: with checks that finish quickly, `-r 3s` tries at about
+    0, 1, 2 and 3 seconds. When `--sleep` is longer than `--retry-timeout`
+    there is now one retry, at the timeout
+  - The `goss_` and `syver_` `tests_run_duration_milliseconds` metrics in
+    `--format prometheus` now always carry the same value
+  - The warning for a pattern that reads like a regex with no closing `/`
+    now also covers a `matching` check with `as-reader: true`
+- `install.sh` checks the release signature
+  - When `gpg` is installed, `install.sh` now checks the signature on the
+    release's checksum file against the project's RSA key, which is built
+    into the script, and installs nothing if the signature is bad, made by
+    another key, or missing. An install that does not name a version
+    refuses any release without a valid signature. A release from before
+    v0.20.0, which has none, still installs on the checksum alone, with a
+    warning, when you name it with `SYVER_VER`, and so does any release
+    when `gpg` is not installed. `SYVER_SKIP_CHECKSUM=1` skips both checks
+  - The installed binary must report the version that was asked for, or
+    nothing is installed
+  - Warnings are repeated at the end of the output
+  - `dsyver` and `dgoss` now come from the same release tag as the binary.
+    When no version was given, they used to come from `main`
+- `install.sh` checks `dsyver` and `dgoss`
+  - The release checksum file now lists the wrapper scripts and the public
+    keys, so the release signature covers them
+  - `install.sh` downloads `dsyver` and `dgoss` from the release and checks
+    them before installing anything, against that file from this release
+    on and against checksums built into the script for earlier releases.
+    If any check fails, nothing is installed
+  - `syver`, `dsyver` and `dgoss` are now always installed with mode
+    `0755`, whatever the umask
+- Clean output streams and exit codes
+  - With `json`, `structured`, `junit`, `tap`, `prometheus`, `silent` and
+    `discovery`, stdout now holds only the result. Errors, such as a spec
+    that cannot be read, go to stderr. Audit scripts that keep only stdout
+    now show the error on screen instead of in their output file
+  - `validate --retry-timeout` with `json`, `structured`, `junit`, `tap`,
+    `nagios` and `silent` prints only the last attempt's result, so the
+    output is one valid document, and reports each earlier attempt in one
+    line on stderr. `documentation` and `rspecish` are unchanged. Under
+    `--retry-timeout`, a result that cannot be written now fails the run:
+    255 with `prometheus` (as without `--retry-timeout`), 1 with the other
+    formats
+  - `nagios` under `--retry-timeout` prints one status line, from the last
+    attempt. A spec that cannot be read or another error exits 3 (UNKNOWN)
+    instead of 78 or 1, and a retry that runs out of time exits 2
+    (CRITICAL), matching its status line
+  - An interrupted `validate` or `render` exits 130 (Ctrl-C, SIGINT) or 143
+    (SIGTERM) again, as it did before 0.9.0, and prints one
+    `Error: interrupted` line. This fixes a regression in 0.9.0, which made
+    Ctrl-C stop running commands. Since then an interrupted `validate`
+    reported the stopped checks as failed and exited as a failed run (1, 2
+    with `nagios`, 0 with `prometheus`), or 3 while waiting to retry; an
+    interrupt while `discovery:` checks ran could exit 0, reporting
+    `Count: 0`, and `--format discovery` printed the cut-short checks as not
+    discovered and exited 0; an interrupted `render` printed the spec with
+    its discovery cut short and exited 0. An interrupted `render`, an
+    interrupted `--format discovery`, and a `validate` interrupted while its
+    `discovery:` checks run now print no result, only the error line.
+    `syver serve` still exits 0 when stopped
+  - A mistyped flag, bad flag value or unknown command exits 2 instead of 1
+    or 3, prints the error once on stderr with a pointer to `--help`, and no
+    longer prints the help text. An unknown `--format` or `--log-level` is
+    now one of these, reported before anything runs. A bad `SYVER_LOGLEVEL`
+    or `GOSS_LOGLEVEL` now stops every command, `help` included, as a bad
+    `SYVER_VARS_INLINE` already did. `serve --help` no longer lists
+    `discovery`, which `serve` cannot use
+  - An error that now goes to stderr is printed without colour, and
+    `--color` and `--no-color` now also apply to an error printed before
+    the checks run, such as a spec that cannot be read
+- dependencies
+  - `tidwall/gjson` to 1.21.0, behind the `gjson:` matcher. A path written
+    as the literal `!nan` or `!inf` no longer evaluates to a number: `!nan`
+    gives null and `!inf` matches nothing, so a check comparing it with a
+    number now fails. Checks against a JSON body are unchanged, because a
+    body containing NaN or Inf was already rejected as invalid JSON
+  - `shirou/gopsutil` to 4.26.11, which reads processes and listening ports.
+    On linux/s390x, `port:` now reports IPv6 addresses correctly: they were
+    read byte-swapped, so `::1` appeared as `::100:0`, and a socket on an
+    IPv4-mapped address was not listed under `tcp` or `udp`. On macOS,
+    `process:` `user` (and `syver add process`) now reports the real user
+    rather than the effective one, as on Linux; this differs only for a
+    process whose two differ, such as a setuid program. Other platforms are
+    unchanged
+  - `miekg/dns` to 1.1.74 and `moby/sys/mountinfo` to 0.7.4. Their changes
+    are in code Syver does not use (DNSSEC signature checks, and a faster
+    "is this a mount point" test), so `dns:` and `mount:` checks are
+    unchanged
+- `process` checks that name the same program
+  - On Linux, `process` entries that name the same program through `comm:`
+    shared a single in-memory copy of its details, so two of them reading
+    `status` or `user` at the same moment could corrupt it. A `user` check
+    could then see an empty user, or `root` for a process not running as
+    root, and pass or fail wrongly; a test reproduces both. Each check now
+    reads its own copy, and results are what the entries give when run one
+    at a time. Only Linux was affected
+- release pipeline
+  - The release signing keys are now available only to the job that signs a
+    release, and that job runs only for a release tag and after the
+    maintainer approves it
+  - The release build now uses fixed versions of GoReleaser, the QEMU
+    emulator image and the BuildKit image, instead of whatever was newest
+    when the release ran
+  - Releases from this one on are immutable on GitHub: once published, their
+    files and tag cannot be changed. Earlier releases are not affected
+  - This is the last release signed with the Ed25519 key (the `.sig` files
+    and `krameff-syver-key.asc`). From the next release, verify the
+    `.rsa.sig` file with `krameff-syver-key-rsa.asc`, as `install.sh`
+    already does; it works on FIPS hosts too. `krameff-syver-key.asc` stays
+    published for checking this and earlier releases
+  - Nothing in the released binaries, packages or images changes
+- Stopping a `command` check on macOS
+  - On macOS, stopping a running `command` check, by Ctrl-C, SIGTERM,
+    stopping `syver serve` or the check's own `timeout`, could rarely leave
+    one process the check had started still running, and Syver then took
+    up to one more `timeout` (10 seconds by default) to finish. The likely
+    cause is a stop that lands while the check's shell is starting that
+    process. Syver now repeats the kill for up to a second, so that process
+    is stopped too. The same applies to the other commands Syver runs while
+    checking. Linux was not affected
+- Go 1.27.5 and dependency updates
+  - Syver is now built with Go 1.27.5 (was 1.27.4), a security release with
+    fixes to `net/http`, `mime`, `mime/multipart` and `encoding/json`. Syver
+    uses all of these: `http:` checks, `syver serve` and the json output.
+    Upgrading is recommended
+  - `tidwall/gjson` to 1.21.3, behind the `gjson:` matcher. A path applied to
+    a body that is a single JSON string, such as `"[1,2,3]"`, now finds
+    nothing. Before, it read into the text of the string as if that were
+    JSON, so `1` found `2`. Bodies that are an object or an array are
+    unchanged
+  - `golang.org/x/net` to 0.64.0, which fixes two security issues
+    (CVE-2026-97044 and CVE-2026-97047) in code Syver does not call, and
+    with it `golang.org/x/crypto` to 0.60.0
+  - `onsi/gomega` to 1.45.0 and `golang.org/x/sys` to 0.51.0. Check results
+    and output are unchanged
+  - The container image is based on Alpine 3.25 (was 3.24)
+- `syver add` output is checked as written (security fix,
+  [GHSA-xmvc-vh2g-7q28](https://github.com/krameff/syver/security/advisories/GHSA-xmvc-vh2g-7q28))
+  - `syver add` and `syver autoadd` now write any `{{` they record from the
+    host, in a value or a resource name, as `` {{`{{`}} ``, which renders back
+    to `{{`. Before, a `{{` in a symlink target, a line of command output, a
+    mount source, a DNS record, a registry value or a package name was run as
+    a template the next time the spec was validated, rendered or served. Such
+    a template could read files and environment variables into the output, or
+    rewrite the checks after it so they were skipped and the run passed.
+    `syver render` output piped by hand into `syver validate` is rendered
+    twice, so a `{{` in it still runs; validate the spec file directly.
+    Specs written by earlier releases are not changed. To check
+    one, look for `{{` you did not write on purpose (`grep -n '{{' <spec>`);
+    run `syver add` again to rewrite an entry whose value holds it, and
+    delete by hand any entry whose name holds it, then add it again
+  - A spec that holds more than one YAML document after its templates are
+    rendered is now refused, naming the file and line. Syver only ever read
+    the first document, so the checks in the rest were ignored without a
+    warning. A `---` at the start of a file and an empty document at the end
+    are still accepted
+  - `dcsyver` and `dcgoss` now run `syver validate` on the spec file, as
+    `dsyver` does, instead of piping `syver render` output into it. The pipe
+    rendered the spec twice, so a `{{` written as `` {{`{{`}} `` ran as a
+    template on the second pass and a check for a literal `{{` failed.
+    Template text inside a var value, a file read with `readFile` or an
+    environment value is now checked as literal text, as under `dsyver`; a
+    dcsyver spec that relied on it running fails until the template moves
+    into the spec itself. Template options in `GOSS_OPTS`, such as
+    `--vars-inline`, now take effect, where before they made the run fail,
+    and a template error is reported as itself rather than as `found 0
+    tests`. The fix is in the scripts, which `install.sh` does not install:
+    replace your copy of `dcsyver` or `dcgoss` with the one from this
+    release
+
 ## 0.22.0 based on krameff/goss v0.6.0 - FIPS 140-3 mode reporting, IPv4 listeners and regex warnings
 
 - FIPS 140-3 mode reporting and fixes

@@ -78,7 +78,11 @@ func checkPatterns(cfg *SyverConfig, path string) []patternWarning {
 			if !ok {
 				continue
 			}
-			for _, ref := range resource.PatternStrings(r, descs[typ].PatternAttrs) {
+			attrs := descs[typ].PatternAttrs
+			if p, ok := r.(resource.PatternAttrsProvider); ok {
+				attrs = p.PatternAttrs()
+			}
+			for _, ref := range resource.PatternStrings(r, attrs) {
 				trailing, ok := matchers.UnterminatedRegex(ref.Pattern)
 				if !ok {
 					continue

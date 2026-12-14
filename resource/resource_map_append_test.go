@@ -41,7 +41,7 @@ func TestAppendSysResource(t *testing.T) {
 
 	t.Run("stores a fresh resource under its ID", func(t *testing.T) {
 		m := GroupMap{}
-		res, err := m.AppendSysResource("wheel", sys, util.Config{})
+		res, err := m.AppendSysResource("wheel", sys, util.Config{}, AddYAML)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -55,7 +55,7 @@ func TestAppendSysResource(t *testing.T) {
 
 	t.Run("re-adding keeps the existing Title and Meta", func(t *testing.T) {
 		m := GroupMap{"wheel": {Title: "admins", Meta: meta{"owner": "ops"}, GID: 99}}
-		res, err := m.AppendSysResource("wheel", sys, util.Config{})
+		res, err := m.AppendSysResource("wheel", sys, util.Config{}, AddYAML)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -73,7 +73,7 @@ func TestAppendSysResource(t *testing.T) {
 	t.Run("a lookup error stores nothing", func(t *testing.T) {
 		bad := groupSys(fakeSysGroup{name: "broken", existsErr: errors.New("ldap unreachable")})
 		m := GroupMap{}
-		res, err := m.AppendSysResource("broken", bad, util.Config{})
+		res, err := m.AppendSysResource("broken", bad, util.Config{}, AddYAML)
 		if err == nil || res != nil {
 			t.Fatalf("got (%v, %v), want (nil, error)", res, err)
 		}
@@ -91,7 +91,7 @@ func TestAppendSysResourceIfExists(t *testing.T) {
 
 	t.Run("present resource is stored", func(t *testing.T) {
 		m := GroupMap{}
-		res, sysRes, ok, err := m.AppendSysResourceIfExists("wheel", sys)
+		res, sysRes, ok, err := m.AppendSysResourceIfExists("wheel", sys, AddYAML)
 		if err != nil || !ok {
 			t.Fatalf("got ok=%v err=%v, want ok=true err=nil", ok, err)
 		}
@@ -105,7 +105,7 @@ func TestAppendSysResourceIfExists(t *testing.T) {
 
 	t.Run("absent resource is returned but not stored", func(t *testing.T) {
 		m := GroupMap{}
-		res, _, ok, err := m.AppendSysResourceIfExists("nobody-here", sys)
+		res, _, ok, err := m.AppendSysResourceIfExists("nobody-here", sys, AddYAML)
 		if err != nil || ok {
 			t.Fatalf("got ok=%v err=%v, want ok=false err=nil", ok, err)
 		}
@@ -119,7 +119,7 @@ func TestAppendSysResourceIfExists(t *testing.T) {
 
 	t.Run("re-adding keeps the existing Title and Meta", func(t *testing.T) {
 		m := GroupMap{"wheel": {Title: "admins", Meta: meta{"k": "v"}}}
-		res, _, ok, err := m.AppendSysResourceIfExists("wheel", sys)
+		res, _, ok, err := m.AppendSysResourceIfExists("wheel", sys, AddYAML)
 		if err != nil || !ok {
 			t.Fatalf("got ok=%v err=%v", ok, err)
 		}
@@ -131,7 +131,7 @@ func TestAppendSysResourceIfExists(t *testing.T) {
 	t.Run("a lookup error is returned", func(t *testing.T) {
 		bad := groupSys(fakeSysGroup{name: "broken", existsErr: errors.New("ldap unreachable")})
 		m := GroupMap{}
-		res, _, ok, err := m.AppendSysResourceIfExists("broken", bad)
+		res, _, ok, err := m.AppendSysResourceIfExists("broken", bad, AddYAML)
 		if err == nil || ok || res != nil {
 			t.Fatalf("got (%v, ok=%v, %v), want (nil, false, error)", res, ok, err)
 		}
@@ -178,7 +178,7 @@ func TestAppendSysResourceIfExistsExistsError(t *testing.T) {
 			buf.Reset()
 			probeErr = tt.err
 			m := ResourceMap[probeRes, probeSys, *probeRes]{}
-			_, _, ok, err := m.AppendSysResourceIfExists("thing", nil)
+			_, _, ok, err := m.AppendSysResourceIfExists("thing", nil, AddYAML)
 			if err != nil || ok {
 				t.Fatalf("got ok=%v err=%v, want ok=false err=nil (skipped, run continues)", ok, err)
 			}

@@ -37,7 +37,8 @@
 * structured - JSON like `json`, plus a `summary` object and a human-readable `summary-line` on every result
 * tap - TAP style
 * junit - JUnit style
-* nagios - Nagios/Sensu compatible output /w exit code 2 for failures.
+* nagios - Nagios/Sensu compatible output /w exit code 2 for failures, and 3 (UNKNOWN) when the spec cannot
+  be read or another error stops the run.
 * prometheus - Prometheus compatible output.
 * silent - No output. Avoids exposing system information (e.g. when serving tests as a healthcheck endpoint).
 

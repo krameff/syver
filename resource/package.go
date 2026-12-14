@@ -62,7 +62,7 @@ func (p *Package) GetName() string {
 }
 
 func (p *Package) Validate(ctx context.Context, sys *system.System) []TestResult {
-	ctx = withID(ctx, p.ID())
+	ctx = ctxOrBackground(ctx)
 	skip := p.Skip
 	sysPkg := sys.NewPackage(ctx, p.GetName(), sys, util.Config{})
 
@@ -113,7 +113,7 @@ func NewPackage(sysPackage system.Package, config util.Config) (*Package, error)
 // derive on its own -- Go generics have no way to pick "NewPackage" off
 // *system.System from a type parameter alone.
 func (p *Package) fromSystem(sys *system.System, key string, config util.Config) (system.Package, error) {
-	ctx := context.WithValue(context.Background(), idKey{}, key)
+	ctx := context.Background()
 	sysRes := sys.NewPackage(ctx, key, sys, config)
 	n, err := NewPackage(sysRes, config)
 	if err != nil {
