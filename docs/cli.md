@@ -331,7 +331,7 @@ written. A `{{` it records is written as `` {{`{{`}} ``, as by [`add`](#add).
 Will automatically add the following matching resources:
 * `file` - only if argument contains `/`
 * `group`
-* `package`
+* `package` - not on a host where no package manager is detected
 * `port`
 * `process` - Also adding any ports it's listening to (if run as root)
 * `service`

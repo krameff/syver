@@ -36,6 +36,12 @@
     `package:` checks now fail instead of reporting every package as not
     installed, so `installed: false` there no longer passes without checking
     anything. Pass `--package` where the host has one Syver did not detect
+  - `syver autoadd` on Windows no longer stops with "could not detect
+    Package type": Windows has no package backend, so autoadd now skips
+    packages and tries the other types, and `syver autoadd Spooler` adds the
+    service. Some names, such as file paths and account names, still stop
+    it with other errors. A Linux or macOS host with no package manager
+    skips packages the same way
 
 ## 0.23.0 based on krameff/goss v0.6.0 - fixes
 

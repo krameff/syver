@@ -521,6 +521,9 @@ could not detect Package type on this system, please use --package flag to expli
 Before Syver 0.24.0 such a host reported every package as not installed, so
 `installed: false` passed without checking anything.
 
+`syver add package` fails there with the same error. `syver autoadd` adds no
+package there and still tries the name as every other type.
+
 ```yaml
 --8<-- "examples/package-versions/no-manager.yaml:spec"
 ```
