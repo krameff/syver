@@ -8,6 +8,7 @@ nav:
   - goss vs Syver: goss-vs-syver.md
   - platforms.md
   - Windows: windows.md
+  - FIPS 140-3: fips.md
   - containers
   - Contributing: contributing.md
   - Testing: testing.md

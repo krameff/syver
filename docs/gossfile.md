@@ -2091,6 +2091,11 @@ Available functions:
     `command:` resource, so these functions do not widen what an author can do,
     they are simply easy to miss.
 
+    Under `GODEBUG=fips140=only`, `genPrivateKey "dsa"` fails the render, as do
+    the checksum functions `md5sum`, `md5Sum`, `sha1sum` and `sha1Sum`; the
+    other functions listed here run as usual. See
+    [What changes in FIPS mode](fips.md#what-changes-in-fips-mode).
+
 * Custom functions:
 
     `mkSlice "ARG1" "ARG2"`

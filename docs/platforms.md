@@ -337,6 +337,19 @@ make "test-int-serve-darwin-amd64"
 make "test-int-serve-windows-amd64"
 ```
 
+## FIPS 140-3
+
+Which platforms have a published `-fips` binary, and whether
+`GODEBUG=fips140=on` turns FIPS 140-3 mode on for a binary running there. See
+[FIPS 140-3](fips.md) for both.
+
+<!-- example: fips-platforms-table -->
+| OS | `-fips` binary published | `GODEBUG=fips140=on` turns the mode on |
+| :-- | :-- | :-- |
+| Linux | yes, amd64 and arm64 | yes |
+| macOS | no, [build your own](fips.md#building-your-own) | yes |
+| Windows | yes, amd64 | yes |
+
 ## Contributing
 
 The current integration test approach is only appropriate for validating `linux` binaries against `linux` OS/arch combinations.

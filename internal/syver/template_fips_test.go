@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/go-sprout/sprout/sprigin"
+	"github.com/krameff/syver/internal/doctest"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -401,4 +402,27 @@ func TestTemplateBcryptUnderFIPSOnly(t *testing.T) {
 			assert.True(t, strings.HasPrefix(string(out), tc.prefix), "%s rendered %q", name, out)
 		})
 	}
+}
+
+// TestFIPSDocTemplateErrors: docs/fips.md quotes, as the fips-template-errors
+// example, the error each guarded template function gives in FIPS 140-only
+// mode, one line per function. The lines must be exactly the errors the
+// guard returns, with the mode forced as in T3a, and cover every guarded
+// function.
+//
+// REVERT-PROOF: changing a hint in fipsGuardedTemplateFuncs, or adding a name
+// to it, fails this test.
+func TestFIPSDocTemplateErrors(t *testing.T) {
+	forceTemplateFIPSEnforced(t, true)
+	var want []string
+	for name, hint := range fipsGuardedTemplateFuncs {
+		g := fipsGuardTemplateFunc(name, hint, func(...any) (any, error) { return nil, nil })
+		_, err := g()
+		require.Error(t, err, name)
+		want = append(want, err.Error())
+	}
+	got := strings.Split(doctest.Block(t, "docs/fips.md", "fips-template-errors"), "\n")
+	sort.Strings(want)
+	sort.Strings(got)
+	assert.Equal(t, want, got, "docs/fips.md fips-template-errors against the guard's errors")
 }

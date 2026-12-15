@@ -38,18 +38,31 @@ GLOBAL OPTIONS:
 
 `syver --version` (or `-v`) prints three lines:
 
+<!-- example: e2e:fips-version-plain -->
 ```console
 $ syver --version
-syver version 0.22.0
+syver version 0.24.0
 Krameff Solutions Ltd
 fips140: mode=off module=none
 ```
 
-* Line 1 is the version. Scripts that read the version should read it from
-  this line; it always comes first.
+A `-fips` binary prints the same first two lines, and names its module on
+line 3:
+
+<!-- example: e2e:fips-version-fips -->
+```console
+$ ./syver-linux-amd64-fips --version
+syver version 0.24.0
+Krameff Solutions Ltd
+fips140: mode=on module=v1.26.0 module-id=v1.26.0-cd900eea
+```
+
+* Line 1 is the version, the same for an ordinary and a `-fips` binary of
+  one release. Scripts that read the version should read it from this line;
+  it always comes first.
 * Line 2 is unchanged from earlier releases.
-* Line 3 is the binary's [FIPS 140-3 state](installation.md#fips-140-3-mode),
-  as `key=value` pairs in a fixed order:
+* Line 3 is the binary's [FIPS 140-3 state](fips.md#reading-line-3), as
+  `key=value` pairs in a fixed order:
     * `mode`: `off`, `on` or `only`, the FIPS 140-3 mode syver is running in;
     * `module`: the frozen Go Cryptographic Module version the binary was
       built with (for example `v1.26.0`), or `none`;
