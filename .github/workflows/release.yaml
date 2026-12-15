@@ -255,6 +255,21 @@ jobs:
           command -v syft
           syft --version
 
+      # The -fips binaries' module is pinned in ci/lib/fips140.sh, with the
+      # oldest Go that carries its final iteration. Checked here, before the
+      # build: goreleaser would link whatever iteration this Go ships.
+      - name: Read the pinned Go Cryptographic Module
+        id: fips140
+        run: |
+          set -euo pipefail
+          . ci/lib/fips140.sh
+          gover="$(go env GOVERSION)"
+          if ! fips140_go_at_least "${gover}" "${SYVER_GOFIPS140_MIN_GO}"; then
+            echo "::error::${gover} is below ${SYVER_GOFIPS140_MIN_GO}, the oldest Go with the final Go Cryptographic Module ${SYVER_GOFIPS140} (ci/lib/fips140.sh)"
+            exit 1
+          fi
+          echo "gofips140=${SYVER_GOFIPS140}" >> "$GITHUB_OUTPUT"
+
       # An exact release, because this binary runs with the signing keys
       # loaded. goreleaser's GitHub releases are immutable, so the version
       # fixes the content. Dependabot updates `uses:` lines, not this input,
@@ -273,3 +288,4 @@ jobs:
           GPG_PASSPHRASE: ${{ secrets.GPG_PASSPHRASE }}
           GPG_RSA_FINGERPRINT: ${{ steps.import_gpg_rsa.outputs.fingerprint }}
           GPG_RSA_PASSPHRASE: ${{ secrets.GPG_RSA_PASSPHRASE }}
+          SYVER_GOFIPS140: ${{ steps.fips140.outputs.gofips140 }}

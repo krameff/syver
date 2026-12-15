@@ -132,7 +132,8 @@ repository. It tracks the latest release.
 * [Quick start](docs/quickstart.md): write and run your first spec
 * [Spec reference](docs/gossfile.md): every resource and attribute, templates and variables
 * [Command line](docs/cli.md): `validate`, `serve`, `add`, `autoadd`, `render` and their flags
-* [Installation](docs/installation.md): install, verify signatures, FIPS 140-3 mode
+* [Installation](docs/installation.md): install, verify signatures
+* [FIPS 140-3](docs/fips.md): `-fips` binaries, FIPS 140-3 mode and what it changes
 * [Coming from goss](docs/goss-vs-syver.md): what differs, and the upgrade steps
 * [Platform support](docs/platforms.md): Linux, macOS and Windows
 * [Releases](RELEASES.md) and [changelog](CHANGELOG.md)
@@ -187,19 +188,25 @@ are in [RELEASES.md](RELEASES.md).
 
 ## FIPS 140-3
 
-Syver is pure Go, and its cryptography comes from Go's FIPS 140-3 module. `syver --version` says, on its third
-line, whether Syver is running in FIPS 140-3 mode and which module version it was built with:
+Syver is pure Go, and the FIPS 140-3 approved algorithms it uses come from the Go Cryptographic Module in Go's
+standard library. `syver --version` says, on its third line, whether Syver is running in FIPS 140-3 mode and which
+module version it was built with:
 
+<!-- example: e2e:fips-readme-version -->
 ```console
 $ syver --version
-syver version 0.22.0
+syver version 0.24.0
 Krameff Solutions Ltd
 fips140: mode=off module=none
 ```
 
-Turn the mode on for a run with `GODEBUG=fips140=on`. A host in FIPS mode does not switch Syver into FIPS mode, so
-check the host as part of your spec:
+From 0.24.0, releases also publish `-fips` binaries for Linux amd64 and arm64 and Windows amd64, built with a validated
+Go Cryptographic Module and starting in FIPS 140-3 mode. On an ordinary binary, `GODEBUG=fips140=on` turns the mode on
+for a run with the standard library's own copy of the module, not a validated one (line 3 then reads
+`mode=on module=none`). A host in FIPS mode does not switch Syver into FIPS mode, so check the host as part of your
+spec:
 
+<!-- example: e2e:fips-readme-host-check -->
 ```yaml
 file:
   /proc/sys/crypto/fips_enabled:
@@ -210,7 +217,7 @@ file:
 To find checks that use algorithms FIPS 140-3 does not approve, run with `GODEBUG=fips140=only`: an `md5:` check
 then fails with a message pointing to `sha256`, and the file's other checks still run.
 
-Details: [FIPS 140-3 mode](docs/installation.md#fips-140-3-mode).
+Details, including which binary to choose and how to check it: [FIPS 140-3](docs/fips.md).
 
 ## Background
 

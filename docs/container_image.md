@@ -60,3 +60,21 @@ COPY syver/ /syver/
 # using the SYVER_RETRY_TIMEOUT env variable (GOSS_RETRY_TIMEOUT also works)
 CMD syver -g /syver/syver.yaml validate -r 5m && exec real_comand..
 ```
+
+## FIPS 140-3
+
+The image carries the ordinary binary, not a `-fips` one, and there is no FIPS
+image. FIPS 140-3 mode can still be turned on for a run with `GODEBUG`; the
+binary then uses the Go standard library's own copy of the module, not a
+validated module version:
+
+<!-- example: e2e:fips-container -->
+```console
+$ docker run --rm -e GODEBUG=fips140=on ghcr.io/krameff/syver:latest syver --version
+syver version 0.24.0
+Krameff Solutions Ltd
+fips140: mode=on module=none
+```
+
+For the validated module in a container, copy a `-fips` binary into your own
+image; see [FIPS 140-3](fips.md#which-binary-to-use).

@@ -367,21 +367,53 @@ one-off as suspect, and check the rest of the run before assuming a regression.
 
 ## FIPS 140-3 mode
 
-Set `GODEBUG` the PowerShell way. It stays set for the rest of the session, so
-remove it afterwards:
+What each mode does, and what `--version` reports, is the same as on Linux:
+see [FIPS 140-3](fips.md). On Windows:
 
-```powershell
-$env:GODEBUG = "fips140=on"
-syver --version
-Remove-Item Env:GODEBUG
-```
+* `syver-windows-amd64-fips.exe` (from 0.24.0) is built with the validated Go
+  Cryptographic Module and starts in FIPS 140-3 mode. It is alpha quality like
+  every Windows binary: `validate` and the other commands need
+  `SYVER_USE_ALPHA=1` (see [platforms](platforms.md)); `--version` runs
+  without it.
+* Set `GODEBUG` the PowerShell way. It stays set for the rest of the session,
+  so remove it afterwards. With the ordinary binary as `syver`:
 
-What each mode does, and what `--version` reports, is the same as on Linux: see
-[FIPS 140-3 mode](installation.md#fips-140-3-mode). As there, it is syver's own
-setting: the Windows FIPS policy
-(`HKLM\SYSTEM\CurrentControlSet\Control\Lsa\FipsAlgorithmPolicy`, value
-`Enabled`) does not switch syver into FIPS mode. Check the policy with a
-`registry:` check if you need to.
+    <!-- example: fips-win-mode -->
+    ```powershell
+    $env:GODEBUG = "fips140=on"
+    syver --version        # third line: fips140: mode=on module=none
+    Remove-Item Env:GODEBUG
+    ```
+
+* Check a downloaded binary against the release's checksum file, in the
+  directory you downloaded both to. Check the checksum file's signature first,
+  as [Verifying release signatures](installation.md#verifying-release-signatures)
+  shows.
+
+    <!-- example: fips-win-verify -->
+    ```powershell
+    $v = "0.24.0"   # the release you downloaded
+    $line = Select-String -Path ".\syver_${v}_SHA256SUMS" -Pattern ' syver-windows-amd64-fips\.exe$'
+    (Get-FileHash .\syver-windows-amd64-fips.exe -Algorithm SHA256).Hash.ToLower() -eq $line.Line.Split(' ')[0]
+    # True: the binary is the one the release lists
+    ```
+
+    Anything other than `True`, an error included, means the file is not the
+    one the release lists: keep the release's file name, or download it
+    again.
+
+* The mode is syver's own: the Windows FIPS policy does not switch syver into
+  FIPS mode. To check the policy as part of a spec:
+
+    <!-- example: fips-win-registry -->
+    ```yaml
+    registry:
+      HKLM\SYSTEM\CurrentControlSet\Control\Lsa\FipsAlgorithmPolicy\Enabled:
+        exists: true
+        value: "1"
+    ```
+
+    It passes when the policy is on: `Enabled` is the `REG_DWORD` 1.
 
 ## Behaviour changes since 0.11.0
 

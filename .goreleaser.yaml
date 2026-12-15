@@ -41,15 +41,53 @@ builds:
       - "-s -w -X github.com/krameff/syver/util.Version={{ .Version }}"
     mod_timestamp: "{{ .CommitTimestamp }}"
 
+  # The -fips binaries: the same build with the Go Cryptographic Module pinned
+  # in ci/lib/fips140.sh linked, so they start in FIPS 140-3 mode. The release
+  # workflow reads SYVER_GOFIPS140 from that file; nothing else sets it, so a
+  # build of this id without it fails on the template rather than producing an
+  # ordinary binary under a -fips name. docker-syver.yaml builds `--id binaries`
+  # only, and dockers_v2 below takes `binaries` only: the image carries the
+  # ordinary binary.
+  - id: binaries-fips
+    binary: syver
+    env:
+      - CGO_ENABLED=0
+      - "GOFIPS140={{ .Env.SYVER_GOFIPS140 }}"
+    targets:
+      - linux_amd64_v1
+      - linux_arm64_v8.0
+      - windows_amd64_v1
+    main: ./cmd/syver
+    flags:
+      - -trimpath
+    ldflags:
+      - "-s -w -X github.com/krameff/syver/util.Version={{ .Version }}"
+    mod_timestamp: "{{ .CommitTimestamp }}"
+
+# Both builds produce a binary called syver, so each archive and SBOM entry is
+# scoped to one build with `ids:`; unscoped, the two would publish under the
+# same names and collide.
 archives:
   - formats:
       - binary
     id: archives
+    ids:
+      - binaries
     name_template: >-
       {{ .ProjectName }}-
       {{- .Os }}-
       {{- .Arch }}
       {{- if .Arm }}v{{ .Arm }}{{ end }}
+  - formats:
+      - binary
+    id: archives-fips
+    ids:
+      - binaries-fips
+    name_template: >-
+      {{ .ProjectName }}-
+      {{- .Os }}-
+      {{- .Arch }}
+      {{- if .Arm }}v{{ .Arm }}{{ end }}-fips
 
 dockers_v2:
   - id: images
@@ -161,6 +199,23 @@ sboms:
         {{- .Os }}-
         {{- .Arch }}
         {{- if .Arm }}v{{ .Arm }}{{ end }}.spdx.json
+    # `ids:` names ARCHIVE ids, not build ids: the SBOM stage catalogs the
+    # published binaries, which the archives step creates under its own id.
+    # Build ids here match nothing, and goreleaser then logs "no artifacts
+    # matching current filters" and still reports success.
+    ids:
+      - archives
+  # The -fips binaries' SBOMs, named like them: syver-linux-amd64-fips.spdx.json.
+  - id: binaries-fips
+    artifacts: binary
+    documents:
+      - >-
+        {{ .ProjectName }}-
+        {{- .Os }}-
+        {{- .Arch }}
+        {{- if .Arm }}v{{ .Arm }}{{ end }}-fips.spdx.json
+    ids:
+      - archives-fips
 
 # Two signing passes per key. `artifacts:` takes a single value, so covering
 # both the checksum file and the SBOMs needs two entries. The SBOMs are signed

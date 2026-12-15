@@ -2,12 +2,24 @@
 
 ## 0.24.0 based on krameff/goss v0.6.0 - signing, FIPS builds, host identity and package versions
 
-- `pkg-baseline` with `version-match: newer` ordered rpm versions wrongly on
-  rpm older than 4.16 (RHEL 8, SUSE 15) when they differed in epoch or in the
-  number of version parts, so an older installed package could pass and a
-  newer one fail. Versions are now ordered the same way on every rpm release.
-  A recorded Debian version that dpkg itself rejects is now an error instead
-  of being compared.
+- `pkg-baseline` orders package versions correctly on every rpm
+  - `version-match: newer` ordered rpm versions wrongly on rpm older than
+    4.16 (RHEL 8, SUSE 15) when they differed in epoch or in the number of
+    version parts, so an older installed package could pass and a newer one
+    fail. Versions are now ordered the same way on every rpm release
+  - A recorded Debian version that dpkg itself rejects is now an error
+    instead of being compared
+- FIPS 140-3 builds
+  - New `syver-linux-amd64-fips`, `syver-linux-arm64-fips` and
+    `syver-windows-amd64-fips.exe` binaries are built with the Go
+    Cryptographic Module v1.26.0 (CMVP certificate #5581) and start in FIPS
+    140-3 mode. In that mode an `https` check against a server that offers no
+    FIPS 140-3 approved TLS settings fails, so a spec that passes with the
+    ordinary binary can fail with these. `syver --version` reports the same
+    version on its first line for both; the third line tells them apart.
+    The ordinary binaries, `install.sh` and the container image are
+    unchanged. `make release/syver-<os>-<arch>-fips` builds one for another
+    platform, with Go 1.27.5 or later. See FIPS 140-3 in the documentation
 
 ## 0.23.0 based on krameff/goss v0.6.0 - fixes
 

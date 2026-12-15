@@ -228,6 +228,15 @@ test-dcsyver-e2e:
 	$(info INFO: Starting $@)
 	./ci/dcsyver-e2e.sh
 
+.PHONY: test-fips-e2e
+# Runs every `<!-- example: e2e:fips-* -->` block in the docs against an
+# ordinary and a -fips binary built from this tree. Not in `check`: it needs
+# network (a release download and the Go module proxy) and Docker for one
+# example, which it skips without; host-gate.sh runs it and requires its ok line.
+test-fips-e2e:
+	$(info INFO: Starting $@)
+	./ci/fips-e2e.sh
+
 .PHONY: test-security
 test-security:
 	$(info INFO: Starting $@)

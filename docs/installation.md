@@ -25,13 +25,18 @@ make release/syver-linux-amd64
 
 Alternatively, build with [GoReleaser](https://goreleaser.com/):
 
+<!-- example: e2e:fips-goreleaser-build -->
 ```bash
-goreleaser build --clean --single-target --snapshot
+goreleaser build --clean --single-target --snapshot --id binaries
 ```
 
 The binary is written under `dist/`, in a directory named for the build id in
-`.goreleaser.yaml` -- currently `binaries`, so for example
-`dist/binaries_linux_amd64_v1/syver`.
+`.goreleaser.yaml`, `binaries`, so for example
+`dist/binaries_linux_amd64_v1/syver`. `--id binaries` builds the ordinary
+binary only: the `binaries-fips` build needs `SYVER_GOFIPS140` set (from
+`ci/lib/fips140.sh`), and without it goreleaser stops with
+`map has no entry for key "SYVER_GOFIPS140"`. For a `-fips` binary, see
+[Building your own](fips.md#building-your-own).
 
 ## dsyver and other wrappers
 
@@ -62,6 +67,10 @@ architecture, along with the `dsyver` and `dgoss` wrappers. On macOS the
 wrappers need a separate Linux binary to copy into the container; the script
 prints the commands, and the [dsyver README](https://github.com/krameff/syver/blob/main/extras/dsyver/README.md#mac-osx)
 explains why. On Windows, download the binary from the releases page.
+The script installs the ordinary binary; for a `-fips` one, download it as
+[FIPS 140-3](fips.md#downloading-and-checking-a-fips-binary) shows. Running
+the script replaces a `-fips` binary installed at the same path with the
+ordinary one.
 
 The script checks the downloaded binary against the release's
 `syver_<version>_SHA256SUMS` file and stops without installing anything if the
@@ -107,6 +116,8 @@ umask.
 
 Release assets are raw, uncompressed binaries named `syver-<os>-<arch>`
 (for example `syver-linux-amd64`; Windows builds are named `syver-windows-amd64.exe`).
+From 0.24.0, releases also publish `syver-linux-amd64-fips`, `syver-linux-arm64-fips`
+and `syver-windows-amd64-fips.exe`, built for [FIPS 140-3](fips.md).
 The goss-named binaries were last published with v0.9.1.
 
 To install manually from a GitHub release:
@@ -169,42 +180,8 @@ From v0.23.0 the checksum file also lists the wrapper scripts, their
 
 ## FIPS 140-3 mode
 
-syver is pure Go, and its cryptography comes from Go's own FIPS 140-3
-module, the Go Cryptographic Module. `syver --version` reports how a binary
-uses it, on its third line (see [`--version`](cli.md#-version)):
-
-```console
-$ GODEBUG=fips140=on syver --version
-syver version 0.22.0
-Krameff Solutions Ltd
-fips140: mode=on module=none
-```
-
-* `module` is the frozen module version the binary was built with, or `none`
-  when it was built against the standard library's own copy, as a plain
-  `go build` or the standard release binaries are.
-* `mode` is the FIPS 140-3 mode the syver process is running in: `off`, `on`
-  or `only`. It is syver's own setting, not the host's. A host with FIPS mode
-  enabled does NOT switch syver into FIPS mode; check the host's setting with
-  a `file:` check on `/proc/sys/crypto/fips_enabled`.
-* `GODEBUG=fips140=on` and `GODEBUG=fips140=off` turn the mode on and off for
-  one run. `GODEBUG=fips140=debug` is the same as `on` (and reports
-  `mode=on`), and also prints Go's self-test messages to standard error.
-* `GODEBUG=fips140=only` makes algorithms that FIPS 140-3 does not approve
-  fail. Go documents it as an aid for finding them, not for production. In
-  syver, under `only`:
-    * a file check's `md5:` attribute fails with a message naming `sha256`
-      and `sha512`, which keep working, and the file's other checks still
-      run. In mode `on`, `md5:` works as before;
-    * the template functions `md5sum`, `md5Sum`, `sha1sum`, `sha1Sum`, and
-      `genPrivateKey` with a key type the mode refuses (`dsa`), fail the
-      render with an error naming the function;
-    * any other template function that uses a refused algorithm renders an
-      empty value;
-    * `bcrypt` and `htpasswd` are outside Go's enforcement and run normally.
-* TLS: in FIPS mode Go's `crypto/tls` negotiates only FIPS 140-3 approved
-  protocol versions, cipher suites, key exchanges and signature algorithms,
-  for the `http` resource and for [`serve` over HTTPS](cli.md#serve). An
-  `https` check against a server that offers none of them fails its
-  handshake. `allow-insecure: true` still skips certificate verification in
-  FIPS mode.
+Line 3 of `syver --version` shows the Go Cryptographic Module a binary was
+built with and the FIPS 140-3 mode it runs in. From 0.24.0, `-fips` binaries
+for Linux amd64 and arm64 and Windows amd64 are built with a validated module
+and start in FIPS 140-3 mode. [FIPS 140-3](fips.md) explains both, how to
+choose and check a binary, and what changes in FIPS mode.
