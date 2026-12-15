@@ -1,0 +1,10 @@
+# example-manager: apk
+# example-installed: curl 8.5.0-r3
+# example-expect: pass
+# --8<-- [start:spec]
+package:
+  curl:
+    installed: true
+    versions:
+      version-constraint: "= 8.5.0"
+# --8<-- [end:spec]

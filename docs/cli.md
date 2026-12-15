@@ -140,14 +140,23 @@ difference: under `serve` the `-l` alias belongs to
     the argument (see [Windows](windows.md)).
 
 `--package <type>`
-:   The package type to check for.
+:   The package manager every `package:` check uses, and that orders versions
+    for [`version-constraint`](package-versions.md).
 
     Valid options are:
 
-    * `apk`
-    * `dpkg`
-    * `pacman`
-    * `rpm`
+    * `apk` (Alpine)
+    * `dpkg` (Debian, Ubuntu)
+    * `pacman` (Arch Linux)
+    * `rpm` (RHEL and its relatives, Fedora, Amazon Linux, SUSE)
+
+    Without it, Syver detects the package manager from the distribution, then
+    from which of `dpkg`, `rpm`, `apk` and `pacman` is on `PATH`. When nothing
+    is detected, every `package:` check fails with `could not detect Package
+    type on this system, please use --package flag to explicitly set it`
+    (Syver 0.24.0 or later; earlier releases reported every package as not
+    installed). Any other value is ignored, and Syver detects instead. See
+    [Choosing the package manager](package-versions.md#choosing-the-package-manager-package).
 
 ### Exit codes
 

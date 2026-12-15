@@ -49,6 +49,12 @@ var docExampleOwners = map[string]string{
 	"fips-win-mode":     "internal/repotest.TestDocsFIPSWindowsExamples",
 	"fips-win-verify":   "internal/repotest.TestDocsFIPSWindowsExamples",
 	"fips-win-registry": "internal/repotest.TestDocsFIPSWindowsExamples",
+	// docs/package-versions.md
+	"pv-order-rpm":     "internal/syver.TestDocsOrderingTablesMatchOracle",
+	"pv-order-dpkg":    "internal/syver.TestDocsOrderingTablesMatchOracle",
+	"pv-order-apk":     "internal/syver.TestDocsOrderingTablesMatchOracle",
+	"pv-order-pacman":  "internal/syver.TestDocsOrderingTablesMatchOracle",
+	"pv-order-compare": "internal/syver.TestDocsOrderingTablesMatchOracle",
 	// docs/container_image.md
 	"e2e:fips-container": "ci/fips-e2e.sh",
 	// README.md

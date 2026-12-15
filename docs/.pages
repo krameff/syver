@@ -5,6 +5,7 @@ nav:
   - container_image.md
   - Command Reference: cli.md
   - The gossfile: gossfile.md
+  - Package versions: package-versions.md
   - goss vs Syver: goss-vs-syver.md
   - platforms.md
   - Windows: windows.md

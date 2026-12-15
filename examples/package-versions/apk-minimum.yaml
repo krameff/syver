@@ -1,0 +1,11 @@
+# example-manager: apk
+# example-installed: curl 8.5.0-r0
+# example-expect: pass
+# --8<-- [start:spec]
+syver-version: 0.24.0
+package:
+  curl:
+    installed: true
+    versions:
+      version-constraint: ">= 8.5.0"
+# --8<-- [end:spec]

@@ -219,6 +219,16 @@ On Windows, `process:` names must include the `.exe` suffix (e.g.
 `process: httpd.exe:`, not `process: httpd:`) -- Windows process names as
 reported by the OS always carry it, unlike Linux/macOS.
 
+### Linux and macOS: behaviour changes in 0.24.0
+
+* `package:` on a host where no package manager is detected (no recognised
+  distribution, none of rpm, dpkg, apk or pacman found, and no `--package`)
+  now fails every check with
+  `could not detect Package type on this system, please use --package flag to
+  explicitly set it`. Earlier releases reported every package as not
+  installed there, so `installed: false` passed without checking anything. See
+  [When no package manager is detected](package-versions.md#when-no-package-manager-is-detected).
+
 ### Windows: behaviour changes since 0.11.0
 
 The following used to silently pass, or silently write a placeholder value

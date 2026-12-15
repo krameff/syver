@@ -1,0 +1,7 @@
+# example-manager: none
+# example-expect: error could not detect Package type on this system, please use --package flag to explicitly set it
+# --8<-- [start:spec]
+package:
+  telnetd:
+    installed: false
+# --8<-- [end:spec]

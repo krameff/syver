@@ -156,6 +156,16 @@ reuses the same steps as the host E2E scripts via [`ci/lib/syver-e2e-steps.sh`](
 * `run_pkg_baseline_e2e_steps` — `syver add pkg-baseline` against the container's real package
   manager, then a clean validate, missing and unexpected packages, `ignore:`, `exact` and `newer`
   versions, a baseline for the wrong package manager, and (on alpine) an apk virtual package
+* `run_version_constraint_e2e_steps`: `package:` checks with `version-constraint` against the
+  container's real package manager: floors, ceilings and `contain-element:` on `bash`, and on the
+  rpm images the epoch rule on `tar`, whose epoch is 2. A row that should fail must fail with the
+  matcher's own message, so a missing comparison tool cannot pass for a failing comparison
+
+Before those steps, each distro target runs the package version comparer's tests
+(`release/system-vercmp.test`, `TestVersionComparerVectors` and
+`TestComparerAgreesWithToolCLI`) inside the image against its own `rpm`, `dpkg`,
+`apk` or `vercmp`, with `SYVER_REQUIRE_VERCMP` set so a missing tool fails
+instead of skipping.
 
 Fixtures live under
 [`integration-tests/syver/examples/`](https://github.com/krameff/syver/tree/main/integration-tests/syver/examples/)
@@ -249,6 +259,9 @@ which green they are looking at.
 | `Test_varsFromString` | `store_test.go` | Inline vars parsing |
 | `Test_loadVars` | `store_test.go` | Vars file merge |
 | `TestProcessEntriesSharingAProgramDoNotRace` | `process_race_test.go` | Eight `process` entries naming the test binary through `comm:`, run on concurrent workers: every check succeeds, and under `-race` no shared process object is written |
+| `TestDocsPackageVersionExamples` | `docs_examples_test.go` | Every file in `examples/package-versions/` runs through the real loader against the host its header describes and gives the result the header expects; every console block shown after one on a page is what Syver prints |
+| `TestDocsOrderingTablesMatchOracle` | `docs_examples_test.go` | Every row of the ordering tables in `docs/package-versions.md` is in the package manager's captured oracle table with the same answer |
+| `TestDocsQuoteErrorText` | `docs_examples_test.go` | The pages quote the package error messages exactly |
 
 ### Package `matchers`
 
@@ -257,6 +270,11 @@ which green they are looking at.
 | `TestBeSemverConstraint` | `semver_constraint_test.go` | Semver matcher |
 | `TestBeSemverConstraintMatcher_*` | `semver_constraint_test.go` | Matcher messages |
 | `Test_toConstraint` / `Test_toVersion` / `Test_toVersions` | `semver_constraint_test.go` | Version parsing |
+| `TestParseVersionConstraint` | `version_constraint_test.go` | `version-constraint` syntax, limits and error messages |
+| `TestVersionConstraintCheck` | `version_constraint_test.go` | All installed versions must hold; AND, OR, errors; the epoch and release rules against the captured tool answers |
+| `TestVersionConstraintValidatesBeforeComparing` | `version_constraint_test.go` | An invalid constraint never reaches the ordering |
+| `TestVersionConstraintResults` | `version_constraint_test.go` | Messages, expected value, trace and JSON form |
+| `FuzzParseVersionConstraint` | `version_constraint_fuzz_test.go` | No panic, limits kept, canonical form round-trips |
 
 ### Package `outputs`
 
@@ -286,6 +304,10 @@ which green they are looking at.
 | `TestProcessValidate` | `process_test.go` | `process` resource `Validate()` (running/status/user, skip-on-fail) |
 | `TestNewPort` | `port_test.go` | `port` resource construction (incl. `pid`, ignore-list) |
 | `TestPortValidate` | `port_test.go` | `port` resource `Validate()` (listening/ip/pid, skip-on-fail) |
+| `TestPackageVersionConstraintBinding` | `package_version_test.go` | `version-constraint` bound at any depth of `versions:`, the tree left unchanged, invalid constraints failing the check |
+| `TestVersionConstraintOutsidePackage` | `package_version_test.go` | The keyword anywhere else is a syntax error |
+| `TestVersionConstraintOutput` | `package_version_test.go` | Passing and failing results' expected values and messages |
+| `TestVersionConstraintNoManager` | `package_version_test.go` | No package manager: the check fails |
 
 ### Package `system`
 
@@ -313,6 +335,14 @@ which green they are looking at.
 | `TestDefPortIP` | `port_test.go` | `IP()` returns all bound IPs |
 | `TestDefPortPID` | `port_test.go` | `PID()` returns owning pids, omits unresolved (0) |
 | `TestNormalizePort` | `port_test.go` | Port string normalization (`tcp:`/`udp:` prefix) |
+| `TestResolvePackageManagerName` | `system_test.go` | `--package` and detection pick the package backend and its version ordering; nothing detected is no package manager on every OS |
+| `TestSplitForConstraint` | `package_version_test.go` | The epoch and release rules, per package manager |
+| `TestOperandGrammarDpkg` / `TestOperandGrammarApk` | `package_version_grammar_test.go` | Constraint versions checked against `dpkg --validate-version` and `apk version -c` verdicts captured in containers (`testdata/vercmp/*-valid.tsv`) |
+| `TestResolveTool` / `TestResolveToolModeBits` | `package_tool_test.go` / `package_tool_posix_test.go` | Comparison tools found only in fixed directories, regular files not writable by others |
+| `TestCompareToolEnvAndCap` | `package_tool_posix_test.go` | Comparison tools run with only `LC_ALL` and `PATH` set, and output over 4 KiB is an error |
+| `TestSchemeMemo` | `package_tool_posix_test.go` | Each pair is compared once per run, safely from concurrent checks |
+| `TestVersionComparerVectors` / `TestComparerAgreesWithToolCLI` | `package_inventory_posix_test.go` | The comparer against the real tools, including every row of the captured oracle tables (`testdata/vercmp/<manager>.tsv`) |
+| `TestVercmpTestdataIndependentOfCwd` | `vercmp_testdata_test.go` | The oracle tables are compiled into the test binary, so `release/system-vercmp.test` finds them from any directory inside a container |
 
 ### Package `util`
 
@@ -323,6 +353,7 @@ which green they are looking at.
 | `TestWithVarsFiles` | `config_test.go` | Vars file list |
 | `TestWithVarsFile` | `config_test.go` | Single vars file |
 | `TestWithVarsData` | `config_test.go` | Vars data helper |
+| `TestCommandMaxOutput` | `command_posix_test.go` | `Command.MaxOutput` keeps output up to the cap and fails past it |
 
 ### Package `cmd/syver`
 
@@ -426,5 +457,32 @@ cannot run together and will produce "configuration not found" warnings on pull 
 * **Resource types**: add to `resource/validate_test.go` and platform integration gossfiles
 * **CLI behaviour**: prefer `internal/syver/syver_test.go` or integration command gossfiles under
   `integration-tests/syver/<platform>/commands/`
+* **Package version examples**: every YAML example on
+  [Package versions](package-versions.md) is a file in
+  [`examples/package-versions/`](https://github.com/krameff/syver/tree/main/examples/package-versions/),
+  included into the page with `--8<-- "examples/package-versions/<file>.yaml:spec"` inside a `yaml`
+  fence. The file starts with a header the page does not show, then the spec between
+  `# --8<-- [start:spec]` and `# --8<-- [end:spec]`:
+
+    ```yaml
+    # example-manager: rpm
+    # example-installed: openssl-libs 1:3.5.9-1.el9_9
+    # example-expect: fail
+    ```
+
+    `example-manager` is `rpm`, `dpkg`, `apk`, `pacman` or `none` (a host with no package
+    manager); `example-installed` names a package and its installed versions, once per package;
+    `example-expect` is `pass`, `fail`, `error <the first line of the error>` or
+    `count <n> failed <n>`. `TestDocsPackageVersionExamples` runs the file and, when the page
+    shows a `console` block straight after the include, compares it with what Syver prints.
+    An optional `example-release: <x.y.z>` marks a page whose output is from that older release;
+    the gate runs that release on it instead.
+
+    The ordering comes from the package managers' own answers, captured in containers into
+    `system/testdata/vercmp/<manager>.tsv`. A pair an example needs that is not there fails the
+    test: add it to `system/testdata/vercmp/pairs.tsv` and run
+    `system/testdata/vercmp/capture.sh` on a host with Docker, which writes only the pairs every
+    measured release of that tool answers alike. The same rows run against the real tools in
+    the Docker integration matrix.
 
 PRs should include automated tests; discovery changes should keep `make test-discovery-e2e` passing.

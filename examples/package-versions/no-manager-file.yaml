@@ -1,0 +1,7 @@
+# example-manager: none
+# example-expect: pass
+# --8<-- [start:spec]
+file:
+  /usr/sbin/in.telnetd:
+    exists: false
+# --8<-- [end:spec]
