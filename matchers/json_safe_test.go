@@ -50,15 +50,16 @@ var finiteSafeRows = map[string]func(v float64) SyverMatcher{
 // finiteSafeExempt are the types whose MarshalJSON can only ever write a
 // string, an int or a fixed value, so no float reaches encoding/json.
 var finiteSafeExempt = map[string]string{
-	"ContainSubstringMatcher": "marshals Substr, a string",
-	"HavePrefixMatcher":       "marshals Prefix, a string",
-	"HaveSuffixMatcher":       "marshals Suffix, a string",
-	"MatchRegexpMatcher":      "marshals Regexp, a string",
-	"HaveLenMatcher":          "marshals Count, an int",
-	"ToNumeric":               "marshals a fixed empty map",
-	"ToString":                "marshals a fixed empty map",
-	"ToArray":                 "marshals a fixed empty map",
-	"Gjson":                   "marshals Path, a string",
+	"BeVersionConstraintMatcher": "marshals Constraint, a string",
+	"ContainSubstringMatcher":    "marshals Substr, a string",
+	"HavePrefixMatcher":          "marshals Prefix, a string",
+	"HaveSuffixMatcher":          "marshals Suffix, a string",
+	"MatchRegexpMatcher":         "marshals Regexp, a string",
+	"HaveLenMatcher":             "marshals Count, an int",
+	"ToNumeric":                  "marshals a fixed empty map",
+	"ToString":                   "marshals a fixed empty map",
+	"ToArray":                    "marshals a fixed empty map",
+	"Gjson":                      "marshals Path, a string",
 }
 
 // marshalJSONTypes reads this package's source and returns the receiver type

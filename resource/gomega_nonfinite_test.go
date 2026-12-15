@@ -53,6 +53,9 @@ var dispatchNonFiniteExempt = map[string]string{
 	"match-regexp":      "takes a string",
 	"contain-substring": "takes a string",
 	"semver-constraint": "takes a string",
+	// Outside package: versions it is a syntax error for any value; inside,
+	// the bound matcher marshals the constraint string.
+	"version-constraint": "takes a string",
 }
 
 // TestEveryDispatchedMatcherRendersNonFinite: every matcher the spec grammar

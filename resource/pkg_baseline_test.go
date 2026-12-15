@@ -197,6 +197,9 @@ func TestPkgBaselineRules(t *testing.T) {
 		want string
 	}{
 		{"key", func(b *PkgBaseline) { b.SetID("yum") }, `pkg-baseline key "yum" is not a package manager; use one of apk, dpkg, pacman, rpm`},
+		// T-A13: a package manager package: may use but that has no inventory
+		// backend is not a pkg-baseline key.
+		{"key brew", func(b *PkgBaseline) { b.SetID("brew") }, `pkg-baseline key "brew" is not a package manager; use one of apk, dpkg, pacman, rpm`},
 		{"installed required", func(b *PkgBaseline) { b.Installed = nil }, "installed is required"},
 		{"installed a list", func(b *PkgBaseline) { b.Installed = []any{"bash"} }, "installed must be consist-of with a list of package names"},
 		{"installed another matcher", func(b *PkgBaseline) { b.Installed = map[string]any{"contain-elements": []any{"bash"}} }, "installed must be consist-of"},
