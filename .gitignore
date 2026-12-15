@@ -10,6 +10,7 @@
 /vendor/
 /integration-tests/**/syver-linux-386
 /integration-tests/**/syver-linux-amd64
+/integration-tests/**/system-vercmp.test
 
 # Local testing and development files, not committed.
 tmp/

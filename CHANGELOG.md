@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.24.0 based on krameff/goss v0.6.0 - signing, FIPS builds, host identity and package versions
+
+- `pkg-baseline` with `version-match: newer` ordered rpm versions wrongly on
+  rpm older than 4.16 (RHEL 8, SUSE 15) when they differed in epoch or in the
+  number of version parts, so an older installed package could pass and a
+  newer one fail. Versions are now ordered the same way on every rpm release.
+  A recorded Debian version that dpkg itself rejects is now an error instead
+  of being compared.
+
 ## 0.23.0 based on krameff/goss v0.6.0 - fixes
 
 - `addr`, `dns` and `service` fixes

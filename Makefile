@@ -116,6 +116,12 @@ test-int-serve-%: release/syver-%
 release/syver-%: $(GO_FILES)
 	./ci/release-build.sh -p $* -v $(or $(RELEASE_TAG),$(shell ./ci/version.sh 2>/dev/null),0.0.0)
 
+# The system package's tests as one static linux/amd64 binary, so the
+# integration images can run the package version comparer's vectors against
+# their own rpm, dpkg, apk or vercmp (integration-tests/test.sh).
+release/system-vercmp.test: $(GO_FILES)
+	CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go test -c -o $@ ./system
+
 release:
 	$(MAKE) clean
 	$(MAKE) build
@@ -153,23 +159,23 @@ test-int-windows-all: test-int-validate-windows-amd64 test-int-serve-windows-amd
 test-int-all: test-int-64
 
 .PHONY: rockylinux9
-rockylinux9: release/syver-linux-amd64
+rockylinux9: release/syver-linux-amd64 release/system-vercmp.test
 	$(info INFO: Starting build $@)
 	cd integration-tests/ && ./test.sh rockylinux9 amd64
 .PHONY: almalinux10
-almalinux10: release/syver-linux-amd64
+almalinux10: release/syver-linux-amd64 release/system-vercmp.test
 	$(info INFO: Starting build $@)
 	cd integration-tests/ && ./test.sh almalinux10 amd64
 .PHONY: jammy
-jammy: release/syver-linux-amd64
+jammy: release/syver-linux-amd64 release/system-vercmp.test
 	$(info INFO: Starting build $@)
 	cd integration-tests/ && ./test.sh jammy amd64
 .PHONY: alpine3
-alpine3: release/syver-linux-amd64
+alpine3: release/syver-linux-amd64 release/system-vercmp.test
 	$(info INFO: Starting build $@)
 	cd integration-tests/ && ./test.sh alpine3 amd64
 .PHONY: arch
-arch: release/syver-linux-amd64
+arch: release/syver-linux-amd64 release/system-vercmp.test
 	$(info INFO: Starting build $@)
 	cd integration-tests/ && ./test.sh arch amd64
 
