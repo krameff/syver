@@ -289,3 +289,22 @@ func TestNewWiresPackageInventory(t *testing.T) {
 		t.Errorf("manager %q, want pacman", inv.Manager())
 	}
 }
+
+// T-A13: newPackageInventory has a backend for the four inventory managers
+// and is an error, never a nil inventory, for any other name.
+//
+// REVERT-PROOF: returning (nil, nil) for an unknown name fails the brew row.
+func TestNewPackageInventoryManagers(t *testing.T) {
+	t.Parallel()
+	for _, m := range SupportedPackageManagers() {
+		inv, err := newPackageInventory(t.Context(), m)
+		if err != nil || inv == nil || inv.Manager() != m {
+			t.Errorf("newPackageInventory(%q) = %v, %v", m, inv, err)
+		}
+	}
+	for _, m := range []string{"brew", "", "yum"} {
+		if inv, err := newPackageInventory(t.Context(), m); err == nil || inv != nil {
+			t.Errorf("newPackageInventory(%q) = %v, %v; want an error and no inventory", m, inv, err)
+		}
+	}
+}

@@ -10,8 +10,11 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 	"testing"
+
+	"github.com/krameff/syver/util"
 )
 
 // shimOnly makes PATH a directory holding only the given scripts, so the real
@@ -302,7 +305,13 @@ func TestRPMComparePerComponent(t *testing.T) {
 			if err == nil {
 				t.Fatalf("rpm printing %.20q: got %d, want an error", r.out, n)
 			}
-			if !strings.Contains(err.Error(), r.out[:min(len(r.out), 20)]) {
+			// Output over the comparer's cap is refused before it is parsed,
+			// with an error saying so rather than quoting it.
+			if len(r.out) > comparerMaxOutput {
+				if !errors.Is(err, util.ErrOutputLimit) {
+					t.Errorf("error %q is not the output limit", err)
+				}
+			} else if !strings.Contains(err.Error(), r.out[:min(len(r.out), 20)]) {
 				t.Errorf("error %q does not carry the output", err)
 			}
 			if len(err.Error()) > 300 {
@@ -446,7 +455,7 @@ var vercmpVectors = map[string][]vercmpRow{
 // per-image runs cannot pass by skipping.
 func requireTool(t *testing.T, manager string) string {
 	t.Helper()
-	p, err := findTool(comparerTool(manager))
+	p, err := resolveTool(toolDirs(), comparerTool(manager))
 	if err != nil {
 		if os.Getenv("SYVER_REQUIRE_VERCMP") == manager {
 			t.Fatalf("SYVER_REQUIRE_VERCMP=%s but %v", manager, err)
@@ -456,10 +465,45 @@ func requireTool(t *testing.T, manager string) string {
 	return p
 }
 
-// S-7 and T-0.4, against the real tools in toolDirList. Each row is checked
-// in both directions.
+// oracleVectors reads the manager's ordering table, testdata/vercmp/<m>.tsv:
+// pairs each package manager's own CLI answered alike in every image named in
+// its header (capture.sh). The docs' ordering tables and examples are checked
+// against these rows, so running them here against the real tool checks the
+// docs too. A row whose result is "error" is one the tool refuses.
+func oracleVectors(t *testing.T, manager string) []vercmpRow {
+	t.Helper()
+	var rows []vercmpRow
+	for _, line := range strings.Split(readVercmpTestdata(t, manager+".tsv"), "\n") {
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		cells := strings.Split(line, "\t")
+		if len(cells) != 3 {
+			t.Fatalf("%s.tsv: bad row %q", manager, line)
+		}
+		r := vercmpRow{a: cells[0], b: cells[1]}
+		switch cells[2] {
+		case "error":
+			r.wantErr = true
+		case "-1", "0", "1":
+			r.want, _ = strconv.Atoi(cells[2])
+		default:
+			t.Fatalf("%s.tsv: bad result in %q", manager, line)
+		}
+		rows = append(rows, r)
+	}
+	if len(rows) == 0 {
+		t.Fatalf("%s.tsv has no rows", manager)
+	}
+	return rows
+}
+
+// S-7 and T-0.4, against the real tools in toolDirList. Each row, from
+// vercmpVectors and from the manager's oracle table, is checked in both
+// directions.
 func TestVersionComparerVectors(t *testing.T) {
 	for manager, rows := range vercmpVectors {
+		rows = append(rows[:len(rows):len(rows)], oracleVectors(t, manager)...)
 		t.Run(manager, func(t *testing.T) {
 			requireTool(t, manager)
 			c, err := NewPackageVersionComparer(t.Context(), manager)

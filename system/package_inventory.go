@@ -36,12 +36,14 @@ var (
 )
 
 // resolvePackageInventory picks the package manager to enumerate. It is pure,
-// like resolveNewPackage, so the non-Linux branch is table-testable anywhere.
+// like resolvePackageManagerName, so the non-Linux branch is table-testable
+// anywhere.
 //
-// Unlike resolveNewPackage it has no rpm default: when nothing is detected the
-// answer is ErrNullPackage, because enumerating the wrong backend would report
-// every recorded package as missing. And it refuses every OS but Linux before
-// looking at explicit, so --package rpm on macOS is still an error.
+// Like resolvePackageManagerName it has no default: when nothing is detected
+// the answer is ErrNullPackage, because enumerating the wrong backend would
+// report every recorded package as missing. Unlike it, it refuses every OS but
+// Linux before looking at explicit, so --package rpm on macOS is still an
+// error.
 func resolvePackageInventory(explicit string, detect func() string, goos string) (string, error) {
 	if goos != "linux" {
 		return "", ErrPackageInventoryUnsupported
@@ -55,21 +57,23 @@ func resolvePackageInventory(explicit string, detect func() string, goos string)
 	return "", ErrNullPackage
 }
 
-// newPackageInventory returns the enumerator for a resolved manager.
-func newPackageInventory(ctx context.Context, manager string) PackageInventory {
+// newPackageInventory returns the enumerator for a resolved manager. Any other
+// name is an error, never a nil inventory: resolvePackageInventory only
+// returns the four supported names, and a manager without an inventory
+// backend must not reach a caller as one.
+func newPackageInventory(ctx context.Context, manager string) (PackageInventory, error) {
 	switch manager {
 	case "rpm":
-		return &rpmInventory{ctx: ctx}
+		return &rpmInventory{ctx: ctx}, nil
 	case "dpkg":
-		return &dpkgInventory{ctx: ctx}
+		return &dpkgInventory{ctx: ctx}, nil
 	case "apk":
-		return &apkInventory{path: apkInstalledDB}
+		return &apkInventory{path: apkInstalledDB}, nil
 	case "pacman":
-		return &pacmanInventory{ctx: ctx}
+		return &pacmanInventory{ctx: ctx}, nil
 	}
-	// Unreachable through resolvePackageInventory, which only returns the four
-	// supported names.
-	return nil
+	return nil, fmt.Errorf("package inventory: no backend for package manager %q; use one of %s",
+		manager, strings.Join(SupportedPackageManagers(), ", "))
 }
 
 // PackageInventory resolves this host's package inventory. Resolution is cheap

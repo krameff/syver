@@ -2,6 +2,8 @@ package system
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"path/filepath"
 	"reflect"
 	"runtime"
@@ -160,85 +162,111 @@ func funcEqual(a, b func(context.Context, string, *System, util.Config) Package)
 	return reflect.ValueOf(a).Pointer() == reflect.ValueOf(b).Pointer()
 }
 
-// TestResolveNewPackage_WindowsBranch is SW-1's regression test (FEAT-010
-// Task 1). It exercises the Windows-detects-nothing branch entirely from
-// Linux, by passing "windows" as goos directly rather than relying on
-// runtime.GOOS -- see resolveNewPackage's own comment for why it takes goos
-// as a parameter.
-func TestResolveNewPackage_WindowsBranch(t *testing.T) {
-	t.Parallel()
-
-	noneDetected := func() string { return "" }
-	detects := func(p string) func() string { return func() string { return p } }
-
-	tests := []struct {
-		name     string
-		explicit string
-		detect   func() string
-		goos     string
-		want     func(context.Context, string, *System, util.Config) Package
-	}{
-		{
-			name:     "windows, nothing detected, no explicit flag -> NullPackage",
-			explicit: "",
-			detect:   noneDetected,
-			goos:     "windows",
-			want:     NewNullPackage,
-		},
-		{
-			name:     "linux, nothing detected, no explicit flag -> RpmPackage (unchanged default)",
-			explicit: "",
-			detect:   noneDetected,
-			goos:     "linux",
-			want:     NewRpmPackage,
-		},
-		{
-			name:     "darwin, nothing detected, no explicit flag -> RpmPackage (unchanged default)",
-			explicit: "",
-			detect:   noneDetected,
-			goos:     "darwin",
-			want:     NewRpmPackage,
-		},
-		{
-			// AC-1 / D-3: an explicit --package rpm must keep working on
-			// Windows -- the Windows branch applies only to the DETECTED
-			// case, never overriding an explicit flag.
-			name:     "windows, explicit --package rpm -> RpmPackage, not overridden",
-			explicit: "rpm",
-			detect:   func() string { t.Fatal("detect must not be called when explicit is valid"); return "" },
-			goos:     "windows",
-			want:     NewRpmPackage,
-		},
-		{
-			name:     "windows, explicit --package dpkg -> DebPackage, not overridden",
-			explicit: "dpkg",
-			detect:   func() string { t.Fatal("detect must not be called when explicit is valid"); return "" },
-			goos:     "windows",
-			want:     NewDebPackage,
-		},
-		{
-			name:     "windows, something IS detected -> use it, do not fall to NullPackage",
-			explicit: "",
-			detect:   detects("apk"),
-			goos:     "windows",
-			want:     NewAlpinePackage,
-		},
-		{
-			name:     "unsupported explicit value falls through to detection, same as before this change",
-			explicit: "not-a-real-manager",
-			detect:   detects("pacman"),
-			goos:     "linux",
-			want:     NewPacmanPackage,
-		},
+// legacyResolveNewPackage is resolveNewPackage as it stood before package:
+// version-constraint, kept here as the reference the new resolver
+// must agree with on every row it does not change on purpose.
+func legacyResolveNewPackage(explicit string, detect func() string, goos string) func(context.Context, string, *System, util.Config) Package {
+	p := explicit
+	if p != "dpkg" && p != "apk" && p != "pacman" && p != "rpm" {
+		p = detect()
 	}
+	switch p {
+	case "dpkg":
+		return NewDebPackage
+	case "apk":
+		return NewAlpinePackage
+	case "pacman":
+		return NewPacmanPackage
+	case "rpm":
+		return NewRpmPackage
+	}
+	if goos == "windows" {
+		return NewNullPackage
+	}
+	return NewRpmPackage
+}
 
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			got := resolveNewPackage(tt.explicit, tt.detect, tt.goos)
-			if !funcEqual(got, tt.want) {
-				t.Errorf("resolveNewPackage(%q, detect, %q) = %s, want %s",
-					tt.explicit, tt.goos, funcName(got), funcName(tt.want))
+// T-A12: resolvePackageManagerName over every GOOS x explicit x detected
+// combination. The name decides both the backend and the version ordering;
+// the backend it maps to must be the one the old resolver returned, except
+// where nothing is detected on a host that is not Windows: that was rpm, which
+// is never there, so every installed: false passed having checked nothing,
+// and is NullPackage now, as Windows already was.
+//
+// REVERT-PROOF: restoring the rpm default (packageConstructor returning
+// NewRpmPackage for "") fails every "nothing detected" row on linux and
+// darwin; consulting detect before a valid explicit value fails the rows
+// whose detect calls t.Fatal.
+func TestResolvePackageManagerName(t *testing.T) {
+	t.Parallel()
+	explicits := []string{"", "rpm", "dpkg", "apk", "pacman", "not-a-real-manager", "brew", "yum"}
+	detected := []string{"", "rpm", "dpkg", "apk", "pacman"}
+	for _, goos := range []string{"linux", "darwin", "windows", "freebsd"} {
+		for _, explicit := range explicits {
+			for _, det := range detected {
+				name := fmt.Sprintf("%s/explicit=%q/detected=%q", goos, explicit, det)
+				t.Run(name, func(t *testing.T) {
+					detect := func() string {
+						if IsSupportedPackageManager(explicit) {
+							t.Fatal("detect must not be called when explicit is valid")
+						}
+						return det
+					}
+					got := resolvePackageManagerName(explicit, detect)
+					want := explicit
+					if !IsSupportedPackageManager(explicit) {
+						want = det
+					}
+					if got != want {
+						t.Fatalf("resolvePackageManagerName(%q) = %q, want %q", explicit, got, want)
+					}
+					legacy := legacyResolveNewPackage(explicit, func() string { return det }, goos)
+					wantCtor := legacy
+					if got == "" {
+						// The one change on purpose: nothing detected and no
+						// valid --package is NullPackage on every OS.
+						wantCtor = NewNullPackage
+					}
+					if ctor := packageConstructor(got); !funcEqual(ctor, wantCtor) {
+						t.Errorf("packageConstructor(%q) = %s, want %s", got, funcName(ctor), funcName(wantCtor))
+					}
+				})
 			}
-		})
+		}
+	}
+}
+
+// The System New builds orders versions with the manager its package backend
+// was chosen for, builds that scheme once, and with no manager has neither a
+// backend nor an ordering (T-A11, the system half).
+func TestSystemPackageManager(t *testing.T) {
+	t.Parallel()
+	for _, m := range SupportedPackageManagers() {
+		sys := &System{}
+		sys.setPackageManager(m)
+		if sys.PackageManager() != m {
+			t.Errorf("PackageManager() = %q, want %q", sys.PackageManager(), m)
+		}
+		s1, err := sys.PackageVersionScheme()
+		if err != nil || s1.Manager() != m {
+			t.Fatalf("%s: PackageVersionScheme() = %v, %v", m, s1, err)
+		}
+		if s2, _ := sys.PackageVersionScheme(); s2 != s1 {
+			t.Errorf("%s: a second PackageVersionScheme() built a new scheme", m)
+		}
+		if !funcEqual(sys.NewPackage, packageConstructors[m]) {
+			t.Errorf("%s: NewPackage = %s", m, funcName(sys.NewPackage))
+		}
+	}
+	sys := &System{}
+	sys.setPackageManager("")
+	if s, err := sys.PackageVersionScheme(); !errors.Is(err, ErrNoPackageManager) {
+		t.Errorf("no manager: PackageVersionScheme() = %v, %v; want ErrNoPackageManager", s, err)
+	}
+	if !funcEqual(sys.NewPackage, NewNullPackage) {
+		t.Errorf("no manager: NewPackage = %s, want NullPackage", funcName(sys.NewPackage))
+	}
+	if _, err := (&System{}).PackageVersionScheme(); err == nil {
+		t.Error("a System literal without NewPackageVersionScheme ordered versions")
 	}
 }
