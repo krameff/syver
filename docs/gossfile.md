@@ -929,8 +929,44 @@ package:
     skip: false
 ```
 
+`package:` asks the host's package manager: rpm, dpkg, apk or pacman on
+Linux. Syver detects which one when it starts, or takes it from
+[`--package`](cli.md#global-options). When none is detected, as on Windows,
+every `package:` check fails with `could not detect Package type on this
+system, please use --package flag to explicitly set it`; see
+[When no package manager is detected](package-versions.md#when-no-package-manager-is-detected).
+
+`versions:` is either a list of versions or a matcher. With a list, every
+version listed must be installed; other installed versions are allowed. This
+passes with two kernels installed, `5.14.0-503.el9` and `5.14.0-611.el9`:
+
+```yaml
+--8<-- "examples/package-versions/version-list.yaml:spec"
+```
+
+```console
+$ syver validate
+..
+
+Total Duration: 0.002s
+Count: 2, Failed: 0, Skipped: 0
+```
+
+To require a minimum version or a range, use
+[`version-constraint`](#version-constraint), which orders versions the way the
+package manager does (Syver 0.24.0 or later):
+
+```yaml
+--8<-- "examples/package-versions/range.yaml:spec"
+```
+
+[Package versions](package-versions.md) covers the syntax and how each package
+manager orders versions.
+
 !!! note
-    this check uses the `--package <format>` parameter passed on the command line.
+    `--package <type>` on the command line selects the package manager every
+    `package:` check uses: `apk`, `dpkg`, `pacman` or `rpm`. Without it, Syver
+    detects one.
 
 ### pkg-baseline
 
@@ -1000,7 +1036,8 @@ differs, not the whole package list:
     * `newer`: no installed version may be older than the lowest recorded
       one, so upgrades pass and downgrades fail. Versions are ordered by the
       host's own package manager: `rpm`, `dpkg --compare-versions`,
-      `apk version -t` or pacman's `vercmp`.
+      `apk version -t` or pacman's `vercmp`; see
+      [how each package manager orders versions](package-versions.md#how-each-package-manager-orders-versions).
 
     When `version-match` is absent, it is `exact` if `versions` is present and
     `name-only` if not. `name-only` with `versions`, and `exact` or `newer`
@@ -1673,7 +1710,9 @@ warning as in [io.Readers](#ioreaders).
 
 ##### semver-constraint
 
-Checks that all versions match semver constraint or range syntax.
+Checks that all versions match semver constraint or range syntax. Package
+versions are not semantic versions; for `package:` use
+[`version-constraint`](#version-constraint).
 This uses [semver](https://github.com/blang/semver) under the hood, however, wildcards
 (e.g. `1.X` are not officially supported and may go away in a future release).
 
@@ -1699,6 +1738,31 @@ This uses [semver](https://github.com/blang/semver) under the hood, however, wil
         matches:
           semver-constraint: ">5.0.0 || < 1.5.0"
     ```
+
+##### version-constraint
+
+Requires Syver 0.24.0 or later. Valid only under a `package:` check's
+`versions:`; anywhere else it fails with `syntax error: version-constraint
+orders package versions and is valid only under package: versions`. Checks
+that every installed version of the package satisfies the constraint, ordered
+by the host's package manager:
+
+* Operators `<`, `<=`, `>`, `>=`, `=` (or `==`) and `!=`, each followed by a
+  version. Comparisons separated by spaces must all hold; groups separated by
+  `||` may each hold. Every comparison needs an operator.
+* Every installed version must satisfy it; under `contain-element:`, at least
+  one.
+* A version written without an epoch, against a package installed with a
+  non-zero epoch (`1:3.5.9-1.el9_9`), is an error: write the epoch.
+* A version written without a release (`8.5.0`) is compared with the
+  installed version's upstream part only, so it matches any build of it.
+
+```yaml
+--8<-- "examples/package-versions/apk-minimum.yaml:spec"
+```
+
+[Package versions](package-versions.md) has the full syntax, how each package
+manager orders versions, and examples.
 
 ##### gjson
 

@@ -259,8 +259,11 @@ unaffected in practice: it works on Windows.
 **`package:`.** Windows has no package-manager backend, so every assertion
 errors with `could not detect Package type on this system, please use --package
 flag to explicitly set it`. It does not silently answer "not installed", which
-it did before 0.11.0. A backend over the Add/Remove Programs registry
-hives is planned.
+it did before 0.11.0. A `package:` check with a `version-constraint` fails
+the same way: its `installed:` reports the error and its `versions:` is
+skipped. `syver add package` fails with the same error, and `syver autoadd`
+skips packages and tries the name as the other types. A backend over the
+Add/Remove Programs registry hives is planned.
 
 **`pkg-baseline:`.** Package inventory is Linux only. Every result fails with
 `package inventory is supported on Linux only (rpm, dpkg, apk, pacman)`, and

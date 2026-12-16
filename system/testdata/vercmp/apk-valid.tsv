@@ -1,0 +1,48 @@
+# apk operand validity, captured 2026-12-15 with the tool's own validator by
+# capture.sh (dpkg --validate-version; apk version -c), --network none.
+# Columns: version, then one verdict per image in this order:
+# image: alpine:3: apk-tools 3.0.8-r0, compiled for x86_64.
+# image: ghcr.io/krameff/syver_alpine3: apk-tools 2.14.4, compiled for x86_64.
+1.0	valid	valid
+8.5.0-r0	valid	valid
+1.0_alpha1	valid	valid
+1.0~rc1	invalid	invalid
+abc	invalid	invalid
+1.0~abc123-r0	valid	invalid
+1.0~abc123	valid	invalid
+1.0_p1~deadbeef-r2	valid	invalid
+1.2.3_rc1_p2	valid	valid
+1.0_git20240101_p1-r0	valid	valid
+1.0a	valid	valid
+1.0ab	invalid	invalid
+1.0A	invalid	invalid
+1.0_beta	valid	valid
+1.0_pre2	valid	valid
+1.0_cvs1	valid	valid
+1.0_svn	valid	valid
+1.0_hg3	valid	valid
+1.0-r	invalid	valid
+1.0-r1a	invalid	invalid
+1:1.0	invalid	invalid
+1.0~ABC	invalid	invalid
+1.0~xyz	invalid	invalid
+1.0~	invalid	invalid
+.1	invalid	valid
+1.	invalid	valid
+1..0	invalid	valid
+1.0_foo1	invalid	invalid
+1.0a_rc1	valid	valid
+1.0_rc1a	invalid	invalid
+1.0-r0-r1	invalid	valid
+1.0_p	valid	valid
+0	valid	valid
+1.0~abc123_p1	invalid	invalid
+1.0a~abc	valid	invalid
+1.0~abc-r0	valid	invalid
+1.0_rc	valid	valid
+1.0_alpha_beta	valid	valid
+1.0-r01	valid	valid
+8.5.0	valid	valid
+5.2.26-r0	valid	valid
+1.0_p1-r2	valid	valid
+1.0_rc01	valid	valid

@@ -1,0 +1,11 @@
+# example-manager: dpkg
+# example-installed: cron 3.0pl1-184ubuntu2
+# example-expect: pass
+# --8<-- [start:spec]
+syver-version: 0.24.0
+package:
+  cron:
+    installed: true
+    versions:
+      version-constraint: ">= 3.0pl1-184ubuntu2"
+# --8<-- [end:spec]

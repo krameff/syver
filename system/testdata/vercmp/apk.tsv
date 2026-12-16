@@ -1,0 +1,29 @@
+# apk ordering, captured 2026-12-15 with the tool's own CLI by capture.sh, one
+# container per image, --network none. Columns: a, b, result (-1 a is older,
+# 0 the same, 1 newer, error the tool refuses the pair). Only pairs every
+# image below answers alike are rows; any other is a 'differs' comment.
+# image: alpine:3: apk-tools 3.0.8-r0, compiled for x86_64.
+# image: ghcr.io/krameff/syver_alpine3: apk-tools 2.14.4, compiled for x86_64.
+8.5.0-r0	8.5.0	1
+1.0a	1.0	1
+# differs: 1.0~rc1	1.0	error 1
+1.0_alpha1	1.0	-1
+# differs: 1.0.a	1.0.1	error -1
+# differs: 1.0	1.00	-1 1
+1.01	1.1	-1
+# differs: 1:1.0	2.0	error -1
+# differs: 0:1.0	1.0	error -1
+# differs: 1.0-2	1.0.1-1	error 1
+# differs: 3.2.2-6.el9_5	3.2.2-6.el9	error 0
+# differs: 1.0-rc.1	1.0	error 1
+1.10	1.9	1
+# differs: 1.0-1	1.0	error 1
+1.2.3-r4	1.2.3-r10	-1
+1.0_rc1-r0	1.0-r0	-1
+1.10-r0	1.9-r0	1
+2.0-r0	1.0-r5	1
+8.5.0-r1	8.5.0-r0	1
+1.0_rc1	1.0	-1
+1.0_p1	1.0	1
+1.37.0	1.36	1
+1.0~abc123	1.0	1

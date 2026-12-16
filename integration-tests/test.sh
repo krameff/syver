@@ -130,6 +130,7 @@ container_sh() {
   docker_exec sh -c "$1"
 }
 run_pkg_baseline_e2e_steps syver_runner container_sh "$os"
+run_version_constraint_e2e_steps syver_runner container_sh "$os"
 
 if [[ ! $os == "arch" ]]; then
   docker_exec /goss/generate_goss.sh "$os" "$arch"

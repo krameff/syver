@@ -20,6 +20,28 @@
     The ordinary binaries, `install.sh` and the container image are
     unchanged. `make release/syver-<os>-<arch>-fips` builds one for another
     platform, with Go 1.27.5 or later. See FIPS 140-3 in the documentation
+- `package:` checks can require a version
+  - `version-constraint:` under `versions:` requires a minimum or a range of
+    versions, for example `">= 8.5.0"` or `">= 1.2 < 2"`, ordered the way the
+    host's package manager orders them (rpm, dpkg, apk or pacman). Alpine's
+    `8.5.0-r0`, RHEL's `el9_5` releases and Debian epochs compare correctly,
+    which `semver-constraint:` cannot do. A package with an epoch needs the
+    epoch written in the constraint, and a version written without a release
+    matches any release of it. An older Syver reports the keyword as an
+    unknown matcher; with `syver-version: 0.24.0` in the file, Syver 0.20.0
+    and later say which release the file needs instead. See Package versions
+    in the documentation
+  - On a Linux or macOS host where no package manager is detected (no
+    recognised distribution and none of rpm, dpkg, apk or pacman found),
+    `package:` checks now fail instead of reporting every package as not
+    installed, so `installed: false` there no longer passes without checking
+    anything. Pass `--package` where the host has one Syver did not detect
+  - `syver autoadd` on Windows no longer stops with "could not detect
+    Package type": Windows has no package backend, so autoadd now skips
+    packages and tries the other types, and `syver autoadd Spooler` adds the
+    service. Some names, such as file paths and account names, still stop
+    it with other errors. A Linux or macOS host with no package manager
+    skips packages the same way
 
 ## 0.23.0 based on krameff/goss v0.6.0 - fixes
 

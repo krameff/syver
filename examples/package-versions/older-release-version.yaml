@@ -1,0 +1,12 @@
+# example-manager: apk
+# example-installed: busybox 1.37.0-r31
+# example-expect: pass
+# example-release: 0.23.0
+# --8<-- [start:spec]
+syver-version: 0.24.0
+package:
+  busybox:
+    installed: true
+    versions:
+      version-constraint: ">= 1.36"
+# --8<-- [end:spec]

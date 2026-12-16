@@ -1,0 +1,10 @@
+# example-manager: rpm
+# example-installed: bash 5.1.8-9.el9
+# example-expect: pass
+# --8<-- [start:spec]
+package:
+  bash:
+    installed: true
+    versions:
+      version-constraint: ">= 0:5.1"
+# --8<-- [end:spec]

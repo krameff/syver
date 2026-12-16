@@ -1,0 +1,9 @@
+# example-manager: none
+# example-expect: error syntax error: version-constraint orders package versions and is valid only under package: versions
+# --8<-- [start:spec]
+matching:
+  curl version:
+    content: "8.5.0"
+    matches:
+      version-constraint: ">= 8.0"
+# --8<-- [end:spec]

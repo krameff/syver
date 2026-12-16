@@ -1,0 +1,10 @@
+# example-manager: rpm
+# example-installed: kernel-core 5.14.0-503.el9 5.14.0-611.el9
+# example-expect: pass
+# --8<-- [start:spec]
+package:
+  kernel-core:
+    installed: true
+    versions:
+    - 5.14.0-611.el9
+# --8<-- [end:spec]

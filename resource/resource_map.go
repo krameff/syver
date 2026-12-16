@@ -94,6 +94,15 @@ func (r ResourceMap[T, ST, PT]) AppendSysResourceIfExists(sr string, sys *system
 	res := PT(&t)
 	sysRes, err := res.fromSystem(sys, sr, util.Config{})
 	if err != nil {
+		// `syver autoadd foo` tries the name as every type. On a host with no
+		// package manager the package lookup cannot run for any name, so the
+		// name is not a package here, as "foo" is not a port network; the other
+		// types are still tried. `syver add package` and package: checks keep
+		// the error, because they asked about a package. Every other error
+		// still aborts.
+		if errors.Is(err, system.ErrNullPackage) {
+			return nil, sysRes, false, nil
+		}
 		return nil, sysRes, false, err
 	}
 	// FEAT-010 SW-10 Trap 2, RESOLVED in FEAT-013 (FEAT-011 W2-8): skip the

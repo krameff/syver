@@ -1,0 +1,10 @@
+# example-manager: apk
+# example-installed: curl 8.5.0-r0
+# example-expect: error version-constraint "8.5.0": at column 1: "8.5.0" has no operator; use "=" for an exact version
+# --8<-- [start:spec]
+package:
+  curl:
+    installed: true
+    versions:
+      version-constraint: "8.5.0"
+# --8<-- [end:spec]

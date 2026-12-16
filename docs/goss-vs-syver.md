@@ -21,8 +21,10 @@ conversion, because the format did not change.
 
 ## Breaking changes
 
-Specs keep working, with one exception: a spec holding a second YAML document
-after a `---`, which goss ignores, is refused (first row). Almost everything
+Specs keep working, with two exceptions: a spec holding a second YAML document
+after a `---`, which goss ignores, is refused; and a `package:` check on a host
+where no package manager is detected fails instead of reading as not installed
+(first two rows). Almost everything
 else that breaks is something that referenced the product by name; the exception is the Go library API,
 which changed to carry a `context.Context` and a service's masked state (last
 three rows).
@@ -30,6 +32,7 @@ three rows).
 | What | goss | Syver | Affects you if |
 | --- | --- | --- | --- |
 | A spec with a second YAML document after a `---` | Only the first document is read; the rest is ignored without a warning | Refused, naming the file and line; Syver 0.23.0 or later | Your spec has a `---` between two sets of checks. See [one YAML document per file](gossfile.md#one-yaml-document-per-file) |
+| `package:` on a host where no package manager is detected | Every package reads as not installed, so `installed: false` passes without checking anything | Every `package:` check fails, saying no package manager was detected; Syver 0.24.0 or later | You run `package:` checks on a host where Syver recognises no supported distribution and finds none of rpm, dpkg, apk or pacman. See [when no package manager is detected](package-versions.md#when-no-package-manager-is-detected) |
 | Binary name | `goss` | `syver` | Anything shells out to `goss` by name. `install.sh` no longer puts a `goss` on your `PATH` |
 | Outbound `User-Agent` on `http` checks | `goss/<version>` | `syver/<version>` | You assert on the User-Agent server-side |
 | Checksum file | `goss_<ver>_SHA256SUMS` | `syver_<ver>_SHA256SUMS` | You verify release checksums by filename |
@@ -71,7 +74,7 @@ keeps working. How long they last is set out in the
 | Nagios output prefix | `GOSS OK` / `GOSS CRITICAL` | Deliberately unchanged |
 | `goss_tests_*` Prometheus metrics | Still emitted | Syver metrics emit alongside, not instead |
 | `application/vnd.goss-*` Accept headers | Still accepted | No vendor header still yields `vnd.goss-` |
-| gossfile syntax, resource types, matchers | Unchanged | No spec rewrite needed, unless a spec holds a second YAML document (see Breaking changes) |
+| gossfile syntax, resource types, matchers | Unchanged | No spec rewrite needed, unless a spec holds a second YAML document, or checks packages on a host with no package manager (see Breaking changes) |
 
 ### Compatibility policy
 
@@ -270,6 +273,7 @@ IPv4. A socket on
 | `syver-version:` top-level key | Ignored | Names the oldest Syver release the file needs, and makes an unknown top-level key in it, or in any file it includes, an error |
 | A `{{` that `add` or `autoadd` records from the host | Written as is, so it runs as a template the next time the spec is read | Written as `` {{`{{`}} ``, which renders back to `{{`; Syver 0.23.0 or later |
 | `pkg-baseline:` top-level key | Silently ignored | Checks that a Linux host has exactly a recorded set of installed packages. Syver 0.9.2 to 0.16.1 warn that it is unknown and skip it |
+| `version-constraint:` matcher | `unknown matcher` | Orders a `package:` check's versions the way the host's package manager does; Syver 0.24.0 or later |
 
 ---
 
@@ -286,7 +290,7 @@ IPv4. A socket on
 | `validate --retry-timeout` with a machine-readable format | Every attempt's result on stdout, with retry lines between them | Only the last attempt's result on stdout, one line per earlier attempt on stderr; Syver 0.23.0 or later |
 | `validate` error under `json`, `structured`, `junit`, `tap`, `prometheus` or `silent` | `Error: ...` on stdout | On stderr, stdout holds only the result; Syver 0.23.0 or later |
 | `--format nagios` exit code when the spec cannot be read, or `--retry-timeout` runs out | 78, or 3 | 3 (UNKNOWN), or 2 (CRITICAL); Syver 0.23.0 or later |
-| Subcommands, flags, matchers | n/a | Otherwise identical |
+| Subcommands, flags and matchers not listed on this page | n/a | Identical |
 
 ---
 

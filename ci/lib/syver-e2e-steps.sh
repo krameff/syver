@@ -230,3 +230,63 @@ run_pkg_baseline_e2e_steps() {
 
   "${sh_runner}" "rm -f ${spec}"
 }
+
+# run_version_constraint_e2e_steps <syver-runner> <shell-runner> <os>
+#
+# package: version-constraint against the host's own package tool. Every
+# operand differs from the installed version, so each row makes the tool order
+# a pair: bash (no epoch on any image) against floors and ceilings, and on the
+# rpm images tar, whose epoch is 2, for the epoch rule. A row that should fail
+# must fail with the matcher's own message, never with an error, so a missing
+# tool cannot pass for a failing comparison. Runners as for
+# run_pkg_baseline_e2e_steps.
+run_version_constraint_e2e_steps() {
+  local runner="$1"
+  local sh_runner="$2"
+  local os="$3"
+  local spec=/tmp/version-constraint.yaml
+  local failed=0 rows=0
+
+  # _vc_row <label> <package> <want: pass|fail|error> <needle> <versions-yaml>
+  _vc_row() {
+    local label="$1" pkg="$2" want="$3" needle="$4" versions="$5" out rc=0
+    rows=$((rows + 1))
+    "${sh_runner}" "printf '%s\n' 'syver-version: 0.24.0' 'package:' '  ${pkg}:' '    installed: true' '    versions:' '      ${versions}' > ${spec}"
+    out="$("${runner}" -g "${spec}" validate --no-color 2>&1)" || rc=$?
+    local ok=1
+    case "${want}" in
+      pass) [[ "${rc}" -eq 0 ]] && grep -qF 'Count: 2, Failed: 0' <<<"${out}" || ok=0 ;;
+      fail) [[ "${rc}" -eq 1 ]] && grep -qF 'Count: 2, Failed: 1' <<<"${out}" &&
+        grep -qF 'to satisfy version constraint (ordered by' <<<"${out}" && ! grep -qE '^[[:space:]]*Error$' <<<"${out}" || ok=0 ;;
+      error) [[ "${rc}" -eq 1 ]] && grep -qE '^[[:space:]]*Error$' <<<"${out}" || ok=0 ;;
+    esac
+    if [[ -n "${needle}" ]] && ! grep -qF -- "${needle}" <<<"${out}"; then ok=0; fi
+    if [[ "${ok}" -eq 1 ]]; then
+      echo "INFO: version-constraint e2e (${os}): ${label}: ${want}"
+    else
+      echo "ERROR: version-constraint e2e (${os}): ${label}: expected ${want}${needle:+ with '${needle}'}, got rc ${rc}:" >&2
+      echo "${out}" >&2
+      failed=$((failed + 1))
+    fi
+  }
+
+  _vc_row "bash >= 0.1" bash pass "" 'version-constraint: ">= 0.1"'
+  _vc_row "bash < 0.1" bash fail "" 'version-constraint: "< 0.1"'
+  _vc_row "bash <= 99999" bash pass "" 'version-constraint: "<= 99999"'
+  _vc_row "bash > 99999" bash fail "" 'version-constraint: "> 99999"'
+  _vc_row "bash contain-element >= 0.1" bash pass "" 'contain-element: {version-constraint: ">= 0.1"}'
+  case "${os}" in
+    rockylinux9 | almalinux10)
+      _vc_row "tar (epoch 2) >= 0.1" tar error '(epoch 2); write the epoch in the constraint, e.g. ">= 2:0.1"' 'version-constraint: ">= 0.1"'
+      _vc_row "tar >= 0:0.1" tar pass "" 'version-constraint: ">= 0:0.1"'
+      _vc_row "tar < 2:0.1" tar fail "" 'version-constraint: "< 2:0.1"'
+      _vc_row "tar >= 2:0.1" tar pass "" 'version-constraint: ">= 2:0.1"'
+      ;;
+  esac
+  "${sh_runner}" "rm -f ${spec}"
+  if [[ "${failed}" -ne 0 ]]; then
+    echo "ERROR: version-constraint e2e (${os}): ${failed} of ${rows} rows failed" >&2
+    return 1
+  fi
+  echo "INFO: version-constraint e2e (${os}): ${rows} rows passed"
+}

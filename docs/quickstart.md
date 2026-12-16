@@ -66,6 +66,16 @@ detects. The spec is plain YAML, so edit it freely afterwards: the
 [gossfile reference](gossfile.md) documents every attribute and
 [matcher](gossfile.md#matchers).
 
+### Require a minimum version
+
+`autoadd` records the exact installed version, so the test fails after an
+upgrade. To require a minimum instead, so upgrades pass, use
+[`version-constraint`](package-versions.md):
+
+```yaml
+--8<-- "examples/package-versions/quickstart-minimum.yaml:spec"
+```
+
 ## Validate
 
 ```console

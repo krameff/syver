@@ -10,7 +10,7 @@
 
 ## Supported resources
 
-* package - add new package
+* package - add new package (rpm, dpkg, apk or pacman), with versions ordered by the host's package manager
 * pkg-baseline - record every installed package, to check the host still has exactly that set (Linux)
 * file - add new file
 * addr - add new remote address:port - ex: google.com:80

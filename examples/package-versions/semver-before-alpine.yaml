@@ -1,0 +1,10 @@
+# example-manager: apk
+# example-installed: curl 8.5.0-r0
+# example-expect: fail
+# --8<-- [start:spec]
+package:
+  curl:
+    installed: true
+    versions:
+      semver-constraint: ">=8.5.0"
+# --8<-- [end:spec]
