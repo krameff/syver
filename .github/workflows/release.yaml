@@ -148,7 +148,7 @@ jobs:
 
       - name: Import GPG signing key (Ed25519)
         id: import_gpg
-        uses: crazy-max/ghaction-import-gpg@v7.0.0
+        uses: crazy-max/ghaction-import-gpg@v7.1.0
         with:
           gpg_private_key: ${{ secrets.GPG_PRIVATE_KEY }}
           passphrase: ${{ secrets.GPG_PASSPHRASE }}
@@ -159,7 +159,7 @@ jobs:
       # `gpg --verify` exit 2 for anyone who has imported only one key.
       - name: Import GPG signing key (RSA)
         id: import_gpg_rsa
-        uses: crazy-max/ghaction-import-gpg@v7.0.0
+        uses: crazy-max/ghaction-import-gpg@v7.1.0
         with:
           gpg_private_key: ${{ secrets.GPG_RSA_PRIVATE_KEY }}
           passphrase: ${{ secrets.GPG_RSA_PASSPHRASE }}
