@@ -98,11 +98,22 @@ func (r ResourceMap[T, ST, PT]) AppendSysResourceIfExists(sr string, sys *system
 		// package manager the package lookup cannot run for any name, so the
 		// name is not a package here, as "foo" is not a port network; the other
 		// types are still tried. `syver add package` and package: checks keep
-		// the error, because they asked about a package. Every other error
-		// still aborts.
-		if errors.Is(err, system.ErrNullPackage) {
+		// the error, because they asked about a package. A name the package
+		// backend refuses outright (Homebrew's names cannot hold a "/", and
+		// autoadd tries paths too) is not a package either.
+		if errors.Is(err, system.ErrNullPackage) || errors.Is(err, system.ErrInvalidPackageName) {
 			return nil, sysRes, false, nil
 		}
+		// A Homebrew alias, or a name installed both as a formula and as a
+		// cask, names a package Syver will not guess at. Skip it and say why,
+		// as for an unreadable resource below, so the rest of the run is kept.
+		var alias *system.BrewAliasError
+		var ambiguous *system.BrewAmbiguousError
+		if errors.As(err, &alias) || errors.As(err, &ambiguous) {
+			log.Printf("[WARN] autoadd: skipping %q: %v", sr, err)
+			return nil, sysRes, false, nil
+		}
+		// Every other error still aborts.
 		return nil, sysRes, false, err
 	}
 	// FEAT-010 SW-10 Trap 2, RESOLVED in FEAT-013 (FEAT-011 W2-8): skip the

@@ -75,6 +75,14 @@ type Descriptor struct {
 	// Empty for types every release understands.
 	Since string
 
+	// SinceFor, when set, is Since for one host: the first release that
+	// understands what `syver add` writes on it. `syver add` raises the
+	// file's syver-version: to the higher of Since and SinceFor's answer.
+	// package sets it, because a file added on a Mac reads Homebrew, which an
+	// older release does not, and it would answer from another package
+	// manager instead.
+	SinceFor func(*system.System) string
+
 	// PatternAttrs names the attributes (yaml keys) whose list value is
 	// matched as text patterns, line by line: the attributes Validate passes
 	// an io.Reader for. Nil for types with none.

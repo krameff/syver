@@ -99,8 +99,8 @@ func TestDetectors(t *testing.T) {
 func TestDetectorsUseHost(t *testing.T) {
 	t.Parallel()
 	h := hostDetector()
-	if h.root != "" || h.goos != runtime.GOOS {
-		t.Fatalf("hostDetector() = {root: %q, goos: %q}, want {root: \"\", goos: %q}", h.root, h.goos, runtime.GOOS)
+	if h.root != "" || h.goos != runtime.GOOS || h.goarch != runtime.GOARCH {
+		t.Fatalf("hostDetector() = {root: %q, goos: %q, goarch: %q}, want {root: \"\", goos: %q, goarch: %q}", h.root, h.goos, h.goarch, runtime.GOOS, runtime.GOARCH)
 	}
 	if got, want := DetectDistro(), h.distro(); got != want {
 		t.Errorf("DetectDistro() = %q, host detector says %q", got, want)
@@ -191,7 +191,9 @@ func legacyResolveNewPackage(explicit string, detect func() string, goos string)
 // the backend it maps to must be the one the old resolver returned, except
 // where nothing is detected on a host that is not Windows: that was rpm, which
 // is never there, so every installed: false passed having checked nothing,
-// and is NullPackage now, as Windows already was.
+// and is NullPackage now, as Windows already was; and wherever the name is
+// brew (given with --package, or detected on a Mac with Homebrew), which the
+// old resolver did not know. Which name darwin detects is TestResolveDarwin's.
 //
 // REVERT-PROOF: restoring the rpm default (packageConstructor returning
 // NewRpmPackage for "") fails every "nothing detected" row on linux and
@@ -200,21 +202,21 @@ func legacyResolveNewPackage(explicit string, detect func() string, goos string)
 func TestResolvePackageManagerName(t *testing.T) {
 	t.Parallel()
 	explicits := []string{"", "rpm", "dpkg", "apk", "pacman", "not-a-real-manager", "brew", "yum"}
-	detected := []string{"", "rpm", "dpkg", "apk", "pacman"}
+	detected := []string{"", "rpm", "dpkg", "apk", "pacman", "brew"}
 	for _, goos := range []string{"linux", "darwin", "windows", "freebsd"} {
 		for _, explicit := range explicits {
 			for _, det := range detected {
 				name := fmt.Sprintf("%s/explicit=%q/detected=%q", goos, explicit, det)
 				t.Run(name, func(t *testing.T) {
 					detect := func() string {
-						if IsSupportedPackageManager(explicit) {
+						if IsPackageManager(explicit) {
 							t.Fatal("detect must not be called when explicit is valid")
 						}
 						return det
 					}
 					got := resolvePackageManagerName(explicit, detect)
 					want := explicit
-					if !IsSupportedPackageManager(explicit) {
+					if !IsPackageManager(explicit) {
 						want = det
 					}
 					if got != want {
@@ -222,10 +224,14 @@ func TestResolvePackageManagerName(t *testing.T) {
 					}
 					legacy := legacyResolveNewPackage(explicit, func() string { return det }, goos)
 					wantCtor := legacy
-					if got == "" {
-						// The one change on purpose: nothing detected and no
-						// valid --package is NullPackage on every OS.
+					switch got {
+					case "":
+						// A change on purpose: nothing detected and no valid
+						// --package is NullPackage on every OS.
 						wantCtor = NewNullPackage
+					case "brew":
+						// The other: Homebrew, which had no backend.
+						wantCtor = NewBrewPackage
 					}
 					if ctor := packageConstructor(got); !funcEqual(ctor, wantCtor) {
 						t.Errorf("packageConstructor(%q) = %s, want %s", got, funcName(ctor), funcName(wantCtor))
@@ -241,7 +247,7 @@ func TestResolvePackageManagerName(t *testing.T) {
 // backend nor an ordering (T-A11, the system half).
 func TestSystemPackageManager(t *testing.T) {
 	t.Parallel()
-	for _, m := range SupportedPackageManagers() {
+	for _, m := range PackageManagers() {
 		sys := &System{}
 		sys.setPackageManager(m)
 		if sys.PackageManager() != m {

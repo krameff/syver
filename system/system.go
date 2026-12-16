@@ -55,9 +55,12 @@ type System struct {
 	// the manager NewPackage was chosen for, built once per System; see
 	// PackageVersionScheme.
 	NewPackageVersionScheme func() (PackageVersionScheme, error)
-	// packageManager is the manager New resolved: rpm, dpkg, apk, pacman, or
-	// "" when there is none.
+	// packageManager is the manager New resolved: rpm, dpkg, apk, pacman,
+	// brew, or "" when there is none.
 	packageManager string
+	// homebrew finds, once, the Homebrew installation the brew backend
+	// reads. Set only when packageManager is brew.
+	homebrew func() (*homebrew, error)
 }
 
 func (s *System) Ports() (map[string][]net.ConnectionStat, error) {
@@ -117,16 +120,25 @@ func New(packageManager string) *System {
 func (sys *System) setPackageManager(manager string) {
 	sys.packageManager = manager
 	sys.NewPackage = packageConstructor(manager)
+	sys.homebrew = nil
+	if manager == "brew" {
+		sys.homebrew = sync.OnceValues(func() (*homebrew, error) {
+			return locateHomebrew(osBrewFS{}, runtime.GOOS, runtime.GOARCH)
+		})
+	}
 	sys.NewPackageVersionScheme = sync.OnceValues(func() (PackageVersionScheme, error) {
-		if manager == "" {
+		switch manager {
+		case "":
 			return nil, ErrNoPackageManager
+		case "brew":
+			return brewScheme{}, nil
 		}
 		return newToolScheme(manager), nil
 	})
 }
 
 // PackageManager names the package manager this System's package: checks
-// use: rpm, dpkg, apk or pacman, or "" when none was detected or given.
+// use: rpm, dpkg, apk, pacman or brew, or "" when none was detected or given.
 func (sys *System) PackageManager() string { return sys.packageManager }
 
 // PackageVersionScheme returns how this host's package manager orders
@@ -145,16 +157,18 @@ func (sys *System) PackageVersionScheme() (PackageVersionScheme, error) {
 // DetectPackageManager, so every branch is table-testable on any OS (see
 // system/system_test.go).
 //
-// explicit is the --package flag value and wins whenever it is one of the
-// supported managers, on every OS; detect is consulted only when it is not.
-// When nothing is detected the answer is "", which packageConstructor maps to
-// NullPackage on every OS: a package: check then fails saying so, rather than
-// asking an absent rpm and reading its silence as "not installed".
+// explicit is the --package flag value and wins whenever it is one of
+// PackageManagers(), on every OS; detect is consulted only when it is not.
+// (brew anywhere but macOS is refused by the CLI first, and by the brew
+// backend itself.) When nothing is detected the answer is "", which
+// packageConstructor maps to NullPackage on every OS: a package: check then
+// fails saying so, rather than asking an absent rpm and reading its silence
+// as "not installed".
 func resolvePackageManagerName(explicit string, detect func() string) string {
-	if IsSupportedPackageManager(explicit) {
+	if IsPackageManager(explicit) {
 		return explicit
 	}
-	if m := detect(); IsSupportedPackageManager(m) {
+	if m := detect(); IsPackageManager(m) {
 		return m
 	}
 	return ""
@@ -166,6 +180,7 @@ var packageConstructors = map[string]func(context.Context, string, *System, util
 	"apk":    NewAlpinePackage,
 	"pacman": NewPacmanPackage,
 	"rpm":    NewRpmPackage,
+	"brew":   NewBrewPackage,
 }
 
 // packageConstructor returns the backend for a resolved manager name, and
@@ -195,9 +210,27 @@ func (sys *System) detectService() {
 	}
 }
 
-// SupportedPackageManagers is a list of package managers we support
+// SupportedPackageManagers lists the Linux package managers: the ones
+// pkg-baseline and the package inventory accept. See PackageManagers for every
+// --package value.
 func SupportedPackageManagers() []string {
 	return []string{"apk", "dpkg", "pacman", "rpm"}
+}
+
+// PackageManagers lists every value --package accepts: the Linux package
+// managers and brew, which is macOS only.
+func PackageManagers() []string {
+	return []string{"apk", "brew", "dpkg", "pacman", "rpm"}
+}
+
+// IsPackageManager reports whether p is one of PackageManagers().
+func IsPackageManager(p string) bool {
+	for _, m := range PackageManagers() {
+		if m == p {
+			return true
+		}
+	}
+	return false
 }
 
 // IsSupportedPackageManager determines if p is a supported package manager
@@ -219,11 +252,12 @@ func IsSupportedPackageManager(p string) bool {
 type detector struct {
 	root       string
 	goos       string
+	goarch     string
 	hasCommand func(string) bool
 }
 
 func hostDetector() detector {
-	return detector{root: "", goos: runtime.GOOS, hasCommand: HasCommand}
+	return detector{root: "", goos: runtime.GOOS, goarch: runtime.GOARCH, hasCommand: HasCommand}
 }
 
 func (d detector) readFile(name string) ([]byte, error) {
@@ -238,12 +272,23 @@ func (d detector) exists(name string) bool {
 // DetectPackageManager attempts to detect whether or not the system is using
 // "dpkg", "rpm", "apk", or "pacman" package managers. It first attempts to
 // detect the distro. If that fails, it falls back to finding package manager
-// executables. If that fails, it returns the empty string.
+// executables. If that fails, it returns the empty string. On macOS it is
+// "brew" when a Homebrew installation is found, and otherwise "".
 func DetectPackageManager() string {
 	return hostDetector().packageManager()
 }
 
 func (d detector) packageManager() string {
+	if d.goos == "darwin" {
+		// Homebrew, found by its directories, and nothing else. A dpkg or rpm
+		// on PATH on a Mac is a Homebrew formula with an empty database: it
+		// must not become the package manager, and the answer must not depend
+		// on whose PATH runs Syver.
+		if _, ok := findHomebrew(osBrewFS{root: d.root}, d.goarch); ok {
+			return "brew"
+		}
+		return ""
+	}
 	switch d.distro() {
 	case "ubuntu":
 		return "dpkg"

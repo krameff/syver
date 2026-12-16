@@ -44,7 +44,10 @@ func TestSplitForConstraint(t *testing.T) {
 		{"rpm: operand epoch against epoch-0 package compares", "rpm", "5.1.8-9.el9", "1:5.0", "5.1.8", ""},
 		{"rpm: operand epoch 0 against an epoch package compares", "rpm", "2:1.34-13.el9_8", "0:0.1", "2:1.34", ""},
 		{"apk has no epochs", "apk", "1:1.0-r0", "1.0", "1:1.0", ""},
-		{"unknown manager: no rules", "brew", "1.0_1", "1.0", "1.0_1", ""},
+		{"brew: revision dropped", "brew", "3.0.7_1", "3.0.7", "3.0.7", ""},
+		{"brew: revision in operand", "brew", "3.0.7_1", "3.0.7_2", "3.0.7_1", ""},
+		{"brew has no epochs", "brew", "1:1.0", "1.0", "1:1.0", ""},
+		{"unknown manager: no rules", "yum", "1.0_1", "1.0", "1.0_1", ""},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

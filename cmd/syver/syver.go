@@ -264,6 +264,19 @@ func logLevelFromCLI(c *cli.Command) string {
 	return c.Root().String("log-level")
 }
 
+// packageFlagValidator refuses --package brew on any OS but macOS, the only
+// one with a Homebrew backend, as a usage error before anything runs. Any
+// other value passes: an unknown one is ignored and the package manager is
+// detected, as it always has been.
+func packageFlagValidator(goos string) func(string) error {
+	return func(v string) error {
+		if v == "brew" && goos != "darwin" {
+			return system.ErrBrewNotMacOS
+		}
+		return nil
+	}
+}
+
 // newApp builds the syver CLI command tree. Split out from main() so
 // tests can inspect the command tree (Name, flags, subcommand aliases)
 // and run it without exiting the process: Actions return exit-coded errors
@@ -300,8 +313,9 @@ func newApp() *cli.Command {
 				Validator: syver.ValidateVarsInline,
 			},
 			&cli.StringFlag{
-				Name:  "package",
-				Usage: fmt.Sprintf("Package type to use [%s]", strings.Join(system.SupportedPackageManagers(), ", ")),
+				Name:      "package",
+				Usage:     fmt.Sprintf("Package type to use [%s]", strings.Join(system.PackageManagers(), ", ")),
+				Validator: packageFlagValidator(runtime.GOOS),
 			},
 		},
 		Commands: []*cli.Command{
