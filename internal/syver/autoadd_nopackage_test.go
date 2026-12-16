@@ -25,14 +25,15 @@ func noPackageManagerSystem(packageManager string) *system.System {
 
 // On a host with no package manager, `syver autoadd` skips the package type
 // silently and goes on to the others, so a file path is still added, no
-// package entry is written and nothing is logged. Before, the package
-// lookup's error aborted the run, which is how macOS autoadd broke when it
-// stopped defaulting to rpm.
+// package entry is written and nothing about packages is logged. (Other
+// types may log their own skips: on macOS some report "not implemented
+// yet".) Before, the package lookup's error aborted the run, which is how
+// macOS autoadd broke when it stopped defaulting to rpm.
 //
 // REVERT-PROOF: removing the ErrNullPackage branch from
 // AppendSysResourceIfExists fails this with "could not detect Package type";
 // swallowing ErrNullPackage in NewPackage instead fails it on the logged
-// "[WARN] autoadd: skipping" line.
+// "[WARN] autoadd: skipping ...: could not detect Package type" line.
 func TestAutoAddSkipsPackageWithoutAPackageManager(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("on Windows a path-shaped name fails a later autoadd lookup with its own error")
@@ -54,7 +55,7 @@ func TestAutoAddSkipsPackageWithoutAPackageManager(t *testing.T) {
 	assert.True(t, found)
 	assert.Contains(t, syverConfig.Files, present)
 	assert.Empty(t, syverConfig.Packages)
-	assert.Empty(t, logged.String())
+	assert.NotContains(t, logged.String(), system.ErrNullPackage.Error())
 }
 
 // `syver add package` on the same host still fails with the error: it asked
