@@ -930,10 +930,13 @@ package:
 ```
 
 `package:` asks the host's package manager: rpm, dpkg, apk or pacman on
-Linux. Syver detects which one when it starts, or takes it from
-[`--package`](cli.md#global-options). When none is detected, as on Windows,
-every `package:` check fails with `could not detect Package type on this
-system, please use --package flag to explicitly set it`; see
+Linux, and [Homebrew](package-versions.md#homebrew-macos) on macOS (Syver
+0.24.0 or later), where it checks formulae and casks and means "installed by
+Homebrew". Syver detects which one when it starts, or takes it from
+[`--package`](cli.md#global-options). When none is detected, as on Windows or
+on a Mac without Homebrew, every `package:` check fails with `could not detect
+Package type on this system, please use --package flag to explicitly set it`;
+see
 [When no package manager is detected](package-versions.md#when-no-package-manager-is-detected).
 
 `versions:` is either a list of versions or a matcher. With a list, every
@@ -965,7 +968,8 @@ manager orders versions.
 
 !!! note
     `--package <type>` on the command line selects the package manager every
-    `package:` check uses: `apk`, `dpkg`, `pacman` or `rpm`. Without it, Syver
+    `package:` check uses, and that orders versions for `version-constraint`:
+    `apk`, `brew` (macOS only), `dpkg`, `pacman` or `rpm`. Without it, Syver
     detects one.
 
 ### pkg-baseline
@@ -1756,6 +1760,9 @@ by the host's package manager:
   non-zero epoch (`1:3.5.9-1.el9_9`), is an error: write the epoch.
 * A version written without a release (`8.5.0`) is compared with the
   installed version's upstream part only, so it matches any build of it.
+* On macOS, Homebrew versions are ordered when they are digits and dots with
+  an optional `_<revision>` (`3.5.0_1`); any other shape (`10.2p1`, `latest`)
+  is an error when a constraint needs it, and works as an exact version.
 
 ```yaml
 --8<-- "examples/package-versions/apk-minimum.yaml:spec"

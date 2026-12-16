@@ -21,8 +21,9 @@ func AddResources(fileName, resourceName string, keys []string, c *util.Config) 
 // can supply a host.
 //
 // A type whose descriptor sets AddWithoutArgs gets one entry from an empty
-// key when no arguments are given. A type whose descriptor sets Since raises
-// the file's syver-version: to that release, and says so.
+// key when no arguments are given. A type whose descriptor sets Since, or
+// whose SinceFor names a release for this host, raises the file's
+// syver-version: to that release, and says so.
 func addResources(fileName, resourceName string, keys []string, c *util.Config, newSystem func(string) *system.System) error {
 	var err error
 	err = setLogLevel(c)
@@ -57,8 +58,12 @@ func addResources(fileName, resourceName string, keys []string, c *util.Config, 
 		}
 	}
 
-	if len(keys) > 0 && desc.Since != "" {
-		if v := higherSyverVersion(syverConfig.SyverVersion, desc.Since); v != syverConfig.SyverVersion {
+	since := desc.Since
+	if desc.SinceFor != nil {
+		since = higherSyverVersion(since, desc.SinceFor(sys))
+	}
+	if len(keys) > 0 && since != "" {
+		if v := higherSyverVersion(syverConfig.SyverVersion, since); v != syverConfig.SyverVersion {
 			syverConfig.SyverVersion = v
 			if c.AnnounceToCLI {
 				fmt.Printf("Setting %s: %s in '%s': %s requires it\n", syverVersionKey, v, fileName, desc.Key)

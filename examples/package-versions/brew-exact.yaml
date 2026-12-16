@@ -1,0 +1,16 @@
+# example-manager: brew
+# example-brew: formula openssh 10.2p1
+# example-brew: cask google-chrome latest
+# example-expect: pass
+# --8<-- [start:spec]
+syver-version: 0.24.0
+package:
+  openssh:
+    installed: true
+    versions:
+    - 10.2p1
+  google-chrome:
+    installed: true
+    versions:
+    - latest
+# --8<-- [end:spec]

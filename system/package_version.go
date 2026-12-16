@@ -140,6 +140,14 @@ const debMaxEpoch = "2147483647"
 // checked with it: they came from the package manager, and a grammar stricter
 // than the host's own tool would turn every check on that host into an error.
 func ValidateVersionOperand(manager, v string) error {
+	// Homebrew's shape is narrower than versionArgShape, and nothing runs a
+	// tool for it, so its own reason is the one worth reporting.
+	if manager == "brew" {
+		if !brewVersion.MatchString(v) {
+			return fmt.Errorf("%q is not a valid brew version: Syver orders Homebrew versions made of digits and dots with an optional _<revision>, such as 3.0.7 or 3.0.7_1", v)
+		}
+		return nil
+	}
 	if !versionArgShape.MatchString(v) {
 		return fmt.Errorf("%q is not a version", v)
 	}
@@ -236,7 +244,7 @@ func (e *EpochError) WithOperator(op string) error {
 //     with the installed version's upstream part only, so "8.5.0" means any
 //     build of 8.5.0. rpm and pacman drop what follows the last '-', dpkg
 //     the revision after the last '-' (a native version has none), apk a
-//     trailing -r<digits>.
+//     trailing -r<digits>, brew a trailing _<revision>.
 //
 // It is pure and splits leniently: an installed version is never refused
 // here, whatever its shape.
@@ -256,6 +264,10 @@ func splitForConstraint(manager, installed, operand string) (string, string, err
 	case "apk":
 		if !apkRelease.MatchString(operand) {
 			installed = apkRelease.ReplaceAllString(installed, "")
+		}
+	case "brew":
+		if !brewRevision.MatchString(operand) {
+			installed = brewRevision.ReplaceAllString(installed, "")
 		}
 	}
 	return installed, operand, nil
@@ -309,5 +321,12 @@ func (o *ConstraintOrdering) Compare(installed, operand string) (int, error) {
 		}
 		return 0, err
 	}
-	return o.scheme.Compare(o.ctx, inst, op)
+	n, err := o.scheme.Compare(o.ctx, inst, op)
+	var ue *UnorderableVersionError
+	if err != nil && errors.As(err, &ue) && ue.Version == inst {
+		// The operand passed the grammar, so this is the installed version:
+		// name it as installed, before any release was taken off it.
+		return 0, &UnorderableVersionError{Package: o.pkgName, Version: installed}
+	}
+	return n, err
 }

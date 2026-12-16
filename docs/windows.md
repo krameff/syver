@@ -262,7 +262,8 @@ flag to explicitly set it`. It does not silently answer "not installed", which
 it did before 0.11.0. A `package:` check with a `version-constraint` fails
 the same way: its `installed:` reports the error and its `versions:` is
 skipped. `syver add package` fails with the same error, and `syver autoadd`
-skips packages and tries the name as the other types. A backend over the
+skips packages and tries the name as the other types. `--package brew` is a
+usage error, `brew is supported on macOS only`. A backend over the
 Add/Remove Programs registry hives is planned.
 
 **`pkg-baseline:`.** Package inventory is Linux only. Every result fails with

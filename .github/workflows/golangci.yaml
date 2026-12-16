@@ -254,3 +254,11 @@ jobs:
           os_name="$(go env GOOS)"
           arch="$(go env GOARCH)"
           make "test-int-validate-${os_name}-${arch}" "test-int-serve-${os_name}-${arch}"
+
+      # package: on macOS reads Homebrew's directories without running brew.
+      # This checks what it reads against what the runner's own brew lists,
+      # using the binary the integration tests just built.
+      - name: Homebrew cross-check
+        if: runner.os == 'macOS'
+        shell: bash
+        run: ./ci/brew-crosscheck.sh "release/syver-$(go env GOOS)-$(go env GOARCH)"

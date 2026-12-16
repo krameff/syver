@@ -4,7 +4,8 @@ A [`package:`](gossfile.md#package) check can require a minimum version, or a
 range of versions, with the `version-constraint:` matcher under `versions:`.
 Versions are ordered the way the host's own package manager orders them, so
 Alpine's `8.5.0-r0`, a RHEL `el9_5` release and a Debian epoch all compare the
-way `apk`, `rpm` and `dpkg` compare them.
+way `apk`, `rpm` and `dpkg` compare them. On macOS, `package:` checks read
+Homebrew (see [Homebrew (macOS)](#homebrew-macos)).
 
 ## Requiring a version
 
@@ -350,6 +351,13 @@ pacman -Q bash
 pacman reads a letter after a number as a pre-release, so `1.0a` is older
 than `1.0`, and `~` sorts after the version, unlike rpm and dpkg.
 
+### Homebrew
+
+Used on macOS. Syver reads Homebrew's own directories rather than running
+`brew`; `brew list --versions openssl@3` shows the same versions. Homebrew has
+no tool that orders versions, so Syver orders the common shape itself; see
+[Homebrew (macOS)](#homebrew-macos).
+
 ### The same two versions, different answers
 
 <!-- example: pv-order-compare -->
@@ -430,7 +438,8 @@ Total Duration: 0.002s
 Count: 2, Failed: 0, Skipped: 0
 ```
 
-The epoch rule applies to rpm, dpkg and pacman. apk has no epochs.
+The epoch rule applies to rpm, dpkg and pacman. apk and Homebrew have no
+epochs.
 
 ## Releases: no release means upstream only
 
@@ -446,6 +455,7 @@ build.
 | dpkg | the revision, after the last `-` (`5.2.37-2+b10`); a Debian native version has none |
 | apk | a trailing `-r` and digits (`8.5.0-r3`) |
 | pacman | what follows the last `-` (`5.3.20-1`) |
+| Homebrew | the revision, a trailing `_` and digits (`3.5.0_1`) |
 
 `= 8.5.0` passes on `8.5.0-r3`:
 
@@ -506,20 +516,247 @@ Total Duration: 0.002s
 Count: 2, Failed: 1, Skipped: 0
 ```
 
+## Homebrew (macOS)
+
+On macOS, `package:` checks read [Homebrew](https://brew.sh). A formula is
+installed when its directory in Homebrew's Cellar holds an installed version
+with Homebrew's install receipt; a cask is installed when it has Homebrew's
+install metadata. Syver reads those directories itself and never runs `brew`,
+so it gives the same answers when run as root.
+
+`package:` on macOS means "installed by Homebrew". Software installed from a
+`.pkg` installer, the App Store or MacPorts reads as not installed.
+
+Syver looks for Homebrew in `/opt/homebrew`, where it installs on Apple
+silicon, and in `/usr/local`, where it installs on Intel Macs (and where an
+Intel Homebrew under Rosetta lives on Apple silicon). It does not read
+`HOMEBREW_PREFIX` or any other environment variable.
+
+Formulae and casks are checked by name, and versions are listed the way
+`brew list --versions` shows them:
+
+```yaml
+--8<-- "examples/package-versions/brew-installed.yaml:spec"
+```
+
+```console
+$ syver validate
+.....
+
+Total Duration: 0.002s
+Count: 5, Failed: 0, Skipped: 0
+```
+
+### Names
+
+* Write the short name, as `brew list` prints it: `terraform`, not
+  `hashicorp/tap/terraform`. Homebrew's Cellar is keyed by the short name, and
+  a tap-qualified name is an error that says which name to write:
+
+    ```yaml
+    --8<-- "examples/package-versions/brew-tap.yaml:spec"
+    ```
+
+    ```console
+    $ syver validate
+    F
+
+    Failures/Skipped:
+
+    Package: hashicorp/tap/terraform: installed:
+    Error
+        invalid package name "hashicorp/tap/terraform": Syver reads Homebrew's Cellar, which is keyed by short name; write terraform
+
+    Total Duration: 0.002s
+    Count: 1, Failed: 1, Skipped: 0
+    ```
+
+* Syver looks for a formula first, then a cask. A name installed both as a
+  formula and as a cask is an error:
+
+    ```yaml
+    --8<-- "examples/package-versions/brew-ambiguous.yaml:spec"
+    ```
+
+    ```console
+    $ syver validate
+    F
+
+    Failures/Skipped:
+
+    Package: docker: installed:
+    Error
+        docker is installed both as a formula and as a cask; write formula/docker or cask/docker
+
+    Total Duration: 0.002s
+    Count: 1, Failed: 1, Skipped: 0
+    ```
+
+    `formula/<name>` and `cask/<name>` choose one:
+
+    ```yaml
+    --8<-- "examples/package-versions/brew-selectors.yaml:spec"
+    ```
+
+    ```console
+    $ syver validate
+    ...
+
+    Total Duration: 0.002s
+    Count: 3, Failed: 0, Skipped: 0
+    ```
+
+* **Aliases and former names are an error.** Homebrew lets you install a
+  formula by another name, such as `openssl` for `openssl@3`, or `python3` for
+  the current `python@3.x`, and it moves an alias to a new formula when a new
+  major version arrives. So that a check cannot start checking a different
+  formula without anyone noticing, Syver does not follow an alias: it names
+  the formula to write instead, whether the check says `installed: true` or
+  `installed: false`:
+
+    ```yaml
+    --8<-- "examples/package-versions/brew-alias.yaml:spec"
+    ```
+
+    ```console
+    $ syver validate
+    F
+
+    Failures/Skipped:
+
+    Package: openssl: installed:
+    Error
+        openssl is a Homebrew alias or former name of openssl@3; write openssl@3
+
+    Total Duration: 0.002s
+    Count: 1, Failed: 1, Skipped: 0
+    ```
+
+    To find the formula behind a name, list its link:
+    `ls -l $(brew --prefix)/opt/openssl`.
+
+`installed: false` means Homebrew has neither a formula nor a cask of that
+name installed, and has no link of that name in `$(brew --prefix)/opt`.
+Homebrew releases old enough not to write those links leave an alias reading
+as not installed, and a cask renamed by Homebrew reads as not installed under
+its new name until Homebrew moves it.
+
+### Homebrew versions
+
+A formula rebuilt without a new upstream version gets a revision, as in
+`3.5.0_1`. A constraint version written without one compares with the
+installed upstream version only, as on every package manager (see
+[Releases](#releases-no-release-means-upstream-only)), so this passes on
+`3.5.0_1`:
+
+```yaml
+--8<-- "examples/package-versions/brew-minimum.yaml:spec"
+```
+
+```console
+$ syver validate
+..
+
+Total Duration: 0.002s
+Count: 2, Failed: 0, Skipped: 0
+```
+
+and `"> 3.5.0"` fails on it:
+
+```yaml
+--8<-- "examples/package-versions/brew-revision.yaml:spec"
+```
+
+```console
+$ syver validate
+.F
+
+Failures/Skipped:
+
+Package: openssl@3: version:
+Expected
+    ["3.5.0_1"]
+to satisfy version constraint (ordered by brew)
+    "> 3.5.0"
+
+Total Duration: 0.002s
+Count: 2, Failed: 1, Skipped: 0
+```
+
+**Syver orders Homebrew versions made of digits and dots, with an optional
+`_<revision>`**: each part as a number, a missing part counting as zero, then
+the revision. That covers most formulae.
+
+<!-- example: pv-order-brew -->
+| a | b | result |
+| --- | --- | --- |
+| `1.10` | `1.9` | newer |
+| `1.0` | `1.0.0` | same |
+| `3.0.7_1` | `3.0.7` | newer |
+| `3.0.7_10` | `3.0.7_9` | newer |
+| `10.2p1` | `10.2` | refused |
+| `latest` | `1.0` | refused |
+
+Any other version, such as `10.2p1`, `HEAD-1a2b3c4`, a cask's `latest`, or a
+cask version with a comma (`1.2.3,456`), cannot be ordered. A constraint
+version in such a shape is an error before anything is checked, and an
+installed version in such a shape is an error when a constraint needs it:
+
+```yaml
+--8<-- "examples/package-versions/brew-unorderable.yaml:spec"
+```
+
+```console
+$ syver validate
+.F
+
+Failures/Skipped:
+
+Package: openssh: version:
+Error
+    openssh is installed as 10.2p1, which Syver cannot order; use an exact version
+
+Total Duration: 0.002s
+Count: 2, Failed: 1, Skipped: 0
+```
+
+Exact versions work for every shape:
+
+```yaml
+--8<-- "examples/package-versions/brew-exact.yaml:spec"
+```
+
+```console
+$ syver validate
+....
+
+Total Duration: 0.002s
+Count: 4, Failed: 0, Skipped: 0
+```
+
+A cask that updates itself, as many browsers do, keeps reporting the version
+Homebrew installed, as `brew list --cask --versions` does.
+
+`syver add package <name>` on a Mac reads Homebrew, and sets
+`syver-version: 0.24.0` in the file, because an earlier Syver would read the
+file with another package manager (see
+[Running a spec on an older Syver](#running-a-spec-on-an-older-syver)).
+
 ## When no package manager is detected
 
 Syver detects the package manager when it starts (see
 [Choosing the package manager](#choosing-the-package-manager-package)). When
-it detects none, that is when it recognises no supported distribution and
-finds none of `dpkg`, `rpm`, `apk` and `pacman` on `PATH`, and no `--package`
-is given, every `package:` check fails with
+it detects none, and no `--package` is given, every `package:` check fails
+with
 
 ```text
 could not detect Package type on this system, please use --package flag to explicitly set it
 ```
 
-Before Syver 0.24.0 such a host reported every package as not installed, so
-`installed: false` passed without checking anything.
+That is a Linux host where Syver recognises no supported distribution and
+finds none of `dpkg`, `rpm`, `apk` and `pacman` on `PATH`, or a Mac without
+Homebrew. Before Syver 0.24.0 such a host reported every package as not
+installed, so `installed: false` passed without checking anything.
 
 `syver add package` fails there with the same error. `syver autoadd` adds no
 package there and still tries the name as every other type.
@@ -550,7 +787,8 @@ To fix a check that now fails:
     syver --package dpkg validate
     ```
 
-* **The host has no package manager.** The check cannot be answered there.
+* **The host has no package manager** (BusyBox, a distroless image, NixOS, a
+  Mac without Homebrew). The check cannot be answered there.
   Leave it out on those hosts, for example with a
   [template](gossfile.md#templates) or a [discovery](gossfile.md#discovery)
   test, or check what you actually care about another way. Here, that the
@@ -572,16 +810,42 @@ To fix a check that now fails:
 ## Choosing the package manager: `--package`
 
 `--package` names the package manager every `package:` check uses: `apk`,
-`dpkg`, `pacman` or `rpm` (see [`--package`](cli.md#global-options)). Without
-it, Syver detects one:
+`brew`, `dpkg`, `pacman` or `rpm` (see [`--package`](cli.md#global-options)).
+Without it, Syver detects one. On Linux:
 
 1. From the distribution: Ubuntu and Debian use dpkg; RHEL and its relatives,
    and Amazon Linux, rpm; Alpine apk; Arch pacman.
 2. Otherwise, the first of `dpkg`, `rpm`, `apk` and `pacman` found on `PATH`.
 3. Otherwise none, and `package:` checks fail as above.
 
-A value `--package` does not know is ignored, and detection runs instead.
-Windows has no package manager Syver can read; see
+On macOS, Homebrew when Syver finds it (see [Homebrew (macOS)](#homebrew-macos)),
+and otherwise none. A `dpkg` or `rpm` that Homebrew installed on a Mac is
+never used, so the answer does not depend on whose `PATH` runs Syver.
+
+`--package brew` is for macOS only: anywhere else Syver stops with `brew is
+supported on macOS only` before checking anything. On a Mac where Syver finds
+no Homebrew, it fails every `package:` check:
+
+```yaml
+--8<-- "examples/package-versions/brew-no-prefix.yaml:spec"
+```
+
+```console
+$ syver --package brew validate
+F
+
+Failures/Skipped:
+
+Package: wget: installed:
+Error
+    --package brew: no Homebrew prefix found at /opt/homebrew or /usr/local
+
+Total Duration: 0.002s
+Count: 1, Failed: 1, Skipped: 0
+```
+
+Any other value `--package` does not know is ignored, and detection runs
+instead. Windows has no package manager Syver can read; see
 [Windows](windows.md).
 
 ## Running a spec on an older Syver
@@ -623,6 +887,12 @@ With it, Syver 0.23.0 stops:
 $ syver -g older-release-version.yaml validate
 Error: older-release-version.yaml requires syver 0.24.0 or later (syver-version: 0.24.0); this is syver 0.23.0
 ```
+
+Releases before 0.24.0 do not read Homebrew, and ignore `--package brew`: on a
+Mac they report every package as not installed, so `installed: false` passes
+there without checking anything. Put `syver-version: 0.24.0` in every spec
+written for Homebrew, as `syver add package` does on a Mac, so an older
+release stops instead.
 
 ## Moving from `semver-constraint:`
 

@@ -23,6 +23,11 @@ type Package struct {
 const (
 	PackageResourceKey  = "package"
 	PackageResourceName = "Package"
+
+	// homebrewSince is the first release with the Homebrew backend. An older
+	// release ignores --package brew and detects a package manager instead,
+	// so `syver add package` on a Mac raises the file's syver-version: to it.
+	homebrewSince = "0.24.0"
 )
 
 func init() {
@@ -40,6 +45,12 @@ func init() {
 			return r, nil
 		},
 		AutoAdd: &AutoAddSpec{Order: 3},
+		SinceFor: func(sys *system.System) string {
+			if sys.PackageManager() == "brew" {
+				return homebrewSince
+			}
+			return ""
+		},
 	})
 }
 

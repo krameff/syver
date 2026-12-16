@@ -9,9 +9,7 @@ package:
     versions:
     - 1.14.1
 
-    # needs implementation
-    # needs discussion + design
-    # support question for:
-    # * homebrew
-    # * macports
+    # package: reads Homebrew on macOS. Skipped because which formulae a
+    # runner has installed is not fixed; ci/brew-crosscheck.sh checks every
+    # formula and cask the macos-latest runner lists instead.
     skip: true

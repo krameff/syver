@@ -1,0 +1,10 @@
+# example-manager: brew
+# example-brew: formula docker 27.3.1
+# example-brew: cask docker 4.36.0
+# example-expect: error docker is installed both as a formula and as a cask; write formula/docker or cask/docker
+# --8<-- [start:spec]
+syver-version: 0.24.0
+package:
+  docker:
+    installed: true
+# --8<-- [end:spec]

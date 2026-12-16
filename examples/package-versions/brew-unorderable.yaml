@@ -1,0 +1,11 @@
+# example-manager: brew
+# example-brew: formula openssh 10.2p1
+# example-expect: error openssh is installed as 10.2p1, which Syver cannot order; use an exact version
+# --8<-- [start:spec]
+syver-version: 0.24.0
+package:
+  openssh:
+    installed: true
+    versions:
+      version-constraint: ">= 10.0"
+# --8<-- [end:spec]

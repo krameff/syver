@@ -22,7 +22,7 @@ GLOBAL OPTIONS:
    --syverfile string, --gossfile string, -g string             Syver file to read from / write to [$SYVER_FILE, $GOSS_FILE]
    --vars string [ --vars string ]                              json/yaml file containing variables for template. Can be specified multiple times. Later files override overlapping keys. [$SYVER_VARS, $GOSS_VARS]
    --vars-inline string                                         json/yaml string containing variables for template (overwrites vars) [$SYVER_VARS_INLINE, $GOSS_VARS_INLINE]
-   --package string                                             Package type to use [apk, dpkg, pacman, rpm]
+   --package string                                             Package type to use [apk, brew, dpkg, pacman, rpm]
    --help, -h                                                   show help
    --version, -v                                                print the version
 ```
@@ -146,16 +146,24 @@ difference: under `serve` the `-l` alias belongs to
     Valid options are:
 
     * `apk` (Alpine)
+    * `brew` (Homebrew, macOS only; Syver 0.24.0 or later)
     * `dpkg` (Debian, Ubuntu)
     * `pacman` (Arch Linux)
     * `rpm` (RHEL and its relatives, Fedora, Amazon Linux, SUSE)
 
-    Without it, Syver detects the package manager from the distribution, then
-    from which of `dpkg`, `rpm`, `apk` and `pacman` is on `PATH`. When nothing
-    is detected, every `package:` check fails with `could not detect Package
-    type on this system, please use --package flag to explicitly set it`
-    (Syver 0.24.0 or later; earlier releases reported every package as not
-    installed). Any other value is ignored, and Syver detects instead. See
+    Without it, Syver detects the package manager: on Linux from the
+    distribution, then from which of `dpkg`, `rpm`, `apk` and `pacman` is on
+    `PATH`; on macOS, Homebrew when it is installed in `/opt/homebrew` or
+    `/usr/local`. When nothing is detected, every `package:` check fails with
+    `could not detect Package type on this system, please use --package flag
+    to explicitly set it` (Syver 0.24.0 or later; earlier releases reported
+    every package as not installed).
+
+    `brew` anywhere but macOS is a usage error, `brew is supported on macOS
+    only`. On a Mac without Homebrew, `--package brew` fails every `package:`
+    check with `--package brew: no Homebrew prefix found at /opt/homebrew or
+    /usr/local`. Any other value is ignored, and Syver detects instead; so does
+    a release before 0.24.0 given `brew`. See
     [Choosing the package manager](package-versions.md#choosing-the-package-manager-package).
 
 ### Exit codes
@@ -262,13 +270,18 @@ was.
 | [`interface`](gossfile.md#interface)       | Validate the existence and values (es. the addresses) of a network interface                                                    |
 | [`kernel-param`](gossfile.md#kernel-param) | Validate kernel parameters (sysctl values)                                                                                      |
 | [`mount`](gossfile.md#mount)               | Validate the existence and options relative to a [mount](gossfile.md#mount) point                                               |
-| [`package`](gossfile.md#package)           | Validate the status of a [package](gossfile.md#package) using the package manager specified on the commandline with `--package` |
+| [`package`](gossfile.md#package)           | Validate the status of a [package](gossfile.md#package) with the host's package manager; Homebrew on macOS                      |
 | [`pkg-baseline`](gossfile.md#pkg-baseline) | Validate that a Linux host has exactly a recorded set of packages; see [`add pkg-baseline`](#add-pkg-baseline)                  |
 | [`port`](gossfile.md#port)                 | Validate the status of a local [port](gossfile.md#port), for example `80` or `udp:123`                                          |
 | [`process`](gossfile.md#process)           | Validate the status of a [process](gossfile.md#process)                                                                         |
 | [`registry`](gossfile.md#registry)         | Validate a Windows [registry](gossfile.md#registry) key or value. Windows only                                                  |
 | [`service`](gossfile.md#service)           | Validate if a [service](gossfile.md#service) is running and/or enabled at boot                                                  |
 | [`user`](gossfile.md#user)                 | Validate the existence and values of a [user](gossfile.md#user) on the system                                                   |
+
+`syver add package` on a Mac reads [Homebrew](package-versions.md#homebrew-macos)
+and sets `syver-version: 0.24.0` in the file if it is absent or lower, printing
+a line when it does, because an earlier release would read the file with
+another package manager.
 
 #### `add pkg-baseline`
 
@@ -331,7 +344,8 @@ written. A `{{` it records is written as `` {{`{{`}} ``, as by [`add`](#add).
 Will automatically add the following matching resources:
 * `file` - only if argument contains `/`
 * `group`
-* `package` - not on a host where no package manager is detected
+* `package` - not on a host where no package manager is detected; on a Mac, a
+  Homebrew alias is left out with a warning naming the formula
 * `port`
 * `process` - Also adding any ports it's listening to (if run as root)
 * `service`
