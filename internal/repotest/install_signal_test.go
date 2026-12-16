@@ -5,6 +5,7 @@ package repotest
 import (
 	"os"
 	"os/exec"
+	"os/signal"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -32,6 +33,40 @@ func (l *lockedBuffer) String() string {
 	return l.b.String()
 }
 
+// childSignals are the signals the test sends install.sh.
+var childSignals = []os.Signal{syscall.SIGHUP, syscall.SIGINT, syscall.SIGTERM}
+
+// startWithDefaultSignals starts cmd with the default action for
+// childSignals, whatever this process started with. A signal ignored when a
+// process starts stays ignored in every child it execs, and a POSIX shell
+// cannot trap a signal that was ignored when it started: run under nohup
+// (SIGHUP), or as a binary started from a non-interactive shell's background
+// job (SIGINT), install.sh and its downloads would ignore the signal the test
+// sends and the row would time out. A caught signal is reset to its default
+// action on exec, so the signals are caught only while cmd starts, and this
+// process goes back to what it had as soon as cmd is running.
+//
+// REVERT-PROOF: starting cmd with plain cmd.Start() fails the hangup rows
+// under `nohup go test -run TestInstallScriptSignalCleansUp
+// ./internal/repotest`, and the interrupt rows when the compiled test binary
+// runs from a shell that ignores SIGINT (an empty trap on INT), with
+// "install.sh did not exit on ...".
+func startWithDefaultSignals(cmd *exec.Cmd) error {
+	c := make(chan os.Signal, 1)
+	signal.Notify(c, childSignals...)
+	defer signal.Stop(c)
+	return cmd.Start()
+}
+
+// logIgnoredSignals records which of childSignals this process started with
+// ignored, so a failure says whether startWithDefaultSignals had work to do.
+func logIgnoredSignals(t *testing.T) {
+	t.Helper()
+	for _, s := range childSignals {
+		t.Logf("%v ignored when the test started: %v", s, signal.Ignored(s))
+	}
+}
+
 // TestInstallScriptSignalCleansUp interrupts install.sh while it downloads a
 // wrapper, after the signature check has started a gpg-agent, and checks that
 // the HUP, INT and TERM trap still cleans up: no private directory left in
@@ -51,6 +86,7 @@ func (l *lockedBuffer) String() string {
 func TestInstallScriptSignalCleansUp(t *testing.T) {
 	requireGPG(t)
 	pgrep := requireTool(t, "pgrep")
+	logIgnoredSignals(t)
 
 	shells := map[string][]string{}
 	seen := map[string]bool{}
@@ -116,7 +152,7 @@ func TestInstallScriptSignalCleansUp(t *testing.T) {
 				var out lockedBuffer
 				cmd.Stdout, cmd.Stderr = &out, &out
 				cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
-				if err := cmd.Start(); err != nil {
+				if err := startWithDefaultSignals(cmd); err != nil {
 					t.Fatal(err)
 				}
 				done := make(chan error, 1)
