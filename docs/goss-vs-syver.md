@@ -21,10 +21,11 @@ conversion, because the format did not change.
 
 ## Breaking changes
 
-Specs keep working, with two exceptions: a spec holding a second YAML document
-after a `---`, which goss ignores, is refused; and a `package:` check on a host
-where no package manager is detected fails instead of reading as not installed
-(first two rows). Almost everything
+Specs keep working, with three exceptions: a spec holding a second YAML
+document after a `---`, which goss ignores, is refused; a `package:` check on a
+host where no package manager is detected fails instead of reading as not
+installed; and a `package:` check on a Mac with Homebrew reads Homebrew (first
+three rows). Almost everything
 else that breaks is something that referenced the product by name; the exception is the Go library API,
 which changed to carry a `context.Context` and a service's masked state (last
 three rows).
@@ -32,7 +33,8 @@ three rows).
 | What | goss | Syver | Affects you if |
 | --- | --- | --- | --- |
 | A spec with a second YAML document after a `---` | Only the first document is read; the rest is ignored without a warning | Refused, naming the file and line; Syver 0.23.0 or later | Your spec has a `---` between two sets of checks. See [one YAML document per file](gossfile.md#one-yaml-document-per-file) |
-| `package:` on a host where no package manager is detected | Every package reads as not installed, so `installed: false` passes without checking anything | Every `package:` check fails, saying no package manager was detected; Syver 0.24.0 or later | You run `package:` checks on a host where Syver recognises no supported distribution and finds none of rpm, dpkg, apk or pacman. See [when no package manager is detected](package-versions.md#when-no-package-manager-is-detected) |
+| `package:` on a host where no package manager is detected | Every package reads as not installed, so `installed: false` passes without checking anything | Every `package:` check fails, saying no package manager was detected; Syver 0.24.0 or later | You run `package:` checks on a Linux host where Syver recognises no supported distribution and finds none of rpm, dpkg, apk or pacman, or on a Mac without Homebrew. See [when no package manager is detected](package-versions.md#when-no-package-manager-is-detected) |
+| `package:` on macOS | Every package reads as not installed | Checks Homebrew's formulae and casks; Syver 0.24.0 or later | You run `package:` checks on a Mac with Homebrew. See [Homebrew (macOS)](package-versions.md#homebrew-macos) |
 | Binary name | `goss` | `syver` | Anything shells out to `goss` by name. `install.sh` no longer puts a `goss` on your `PATH` |
 | Outbound `User-Agent` on `http` checks | `goss/<version>` | `syver/<version>` | You assert on the User-Agent server-side |
 | Checksum file | `goss_<ver>_SHA256SUMS` | `syver_<ver>_SHA256SUMS` | You verify release checksums by filename |
@@ -286,6 +288,7 @@ IPv4. A socket on
 | Nested add subcommand | `add goss` | `add syver`, and `add goss` still works |
 | `add pkg-baseline` | n/a | Records every installed package on a Linux host; Syver 0.20.0 or later |
 | `serve --tls-cert`, `--tls-key` | n/a | Serve over HTTPS; Syver 0.21.0 or later |
+| `--package brew` | n/a | Homebrew on macOS; Syver 0.24.0 or later. A usage error on any other OS |
 | Usage errors (unknown flag or command, bad value) | Exit 1, or 3 for an unknown command; full help on stdout | Exit 2; the error and a pointer to `--help` on stderr, nothing on stdout; Syver 0.23.0 or later |
 | `validate --retry-timeout` with a machine-readable format | Every attempt's result on stdout, with retry lines between them | Only the last attempt's result on stdout, one line per earlier attempt on stderr; Syver 0.23.0 or later |
 | `validate` error under `json`, `structured`, `junit`, `tap`, `prometheus` or `silent` | `Error: ...` on stdout | On stderr, stdout holds only the result; Syver 0.23.0 or later |

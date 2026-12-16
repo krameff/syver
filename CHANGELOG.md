@@ -31,17 +31,36 @@
     unknown matcher; with `syver-version: 0.24.0` in the file, Syver 0.20.0
     and later say which release the file needs instead. See Package versions
     in the documentation
-  - On a Linux or macOS host where no package manager is detected (no
-    recognised distribution and none of rpm, dpkg, apk or pacman found),
-    `package:` checks now fail instead of reporting every package as not
-    installed, so `installed: false` there no longer passes without checking
-    anything. Pass `--package` where the host has one Syver did not detect
+  - On a Linux host where no package manager is detected (no recognised
+    distribution and none of rpm, dpkg, apk or pacman found), and on a Mac
+    without Homebrew, `package:` checks now fail instead of reporting every
+    package as not installed, so `installed: false` there no longer passes
+    without checking anything. Pass `--package` where the host has one Syver
+    did not detect
   - `syver autoadd` on Windows no longer stops with "could not detect
     Package type": Windows has no package backend, so autoadd now skips
     packages and tries the other types, and `syver autoadd Spooler` adds the
     service. Some names, such as file paths and account names, still stop
     it with other errors. A Linux or macOS host with no package manager
     skips packages the same way
+- `package:` works on macOS through Homebrew
+  - Formulae and casks, `installed` and `versions`, and `version-constraint:`
+    for versions made of digits and dots with an optional `_<revision>`, such
+    as `3.5.0_1`. Syver reads Homebrew's own directories and never runs
+    `brew`, so it gives the same answers run as root. A Mac with Homebrew in
+    `/opt/homebrew` or `/usr/local` uses it without `--package`; a `dpkg` or
+    `rpm` that Homebrew installed is no longer taken for the package manager
+  - A Homebrew alias such as `openssl` is an error naming the formula to
+    write, so a check cannot move to another formula when Homebrew moves the
+    alias. A name installed both as a formula and as a cask needs
+    `formula/<name>` or `cask/<name>`. A version Syver cannot order, such as
+    `10.2p1` or a cask's `latest`, is an error under `version-constraint:`
+    and still works as an exact version
+  - `--package brew` selects Homebrew, and is a usage error anywhere but
+    macOS. `syver add package` on a Mac sets `syver-version: 0.24.0` in the
+    file, because an older Syver does not read Homebrew and would report
+    every package as not installed. `syver autoadd` leaves out a Homebrew
+    alias with a warning. See Homebrew (macOS) in the documentation
 
 ## 0.23.0 based on krameff/goss v0.6.0 - fixes
 

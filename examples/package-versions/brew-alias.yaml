@@ -1,0 +1,10 @@
+# example-manager: brew
+# example-brew: formula openssl@3 3.5.0
+# example-brew: alias openssl openssl@3/3.5.0
+# example-expect: error openssl is a Homebrew alias or former name of openssl@3; write openssl@3
+# --8<-- [start:spec]
+syver-version: 0.24.0
+package:
+  openssl:
+    installed: true
+# --8<-- [end:spec]

@@ -1,0 +1,14 @@
+# example-manager: brew
+# example-brew: formula docker 27.3.1
+# example-brew: cask docker 4.36.0
+# example-expect: pass
+# --8<-- [start:spec]
+syver-version: 0.24.0
+package:
+  formula/docker:
+    installed: true
+    versions:
+      version-constraint: ">= 27"
+  cask/docker:
+    installed: true
+# --8<-- [end:spec]

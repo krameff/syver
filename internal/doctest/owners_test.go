@@ -55,6 +55,7 @@ var docExampleOwners = map[string]string{
 	"pv-order-apk":     "internal/syver.TestDocsOrderingTablesMatchOracle",
 	"pv-order-pacman":  "internal/syver.TestDocsOrderingTablesMatchOracle",
 	"pv-order-compare": "internal/syver.TestDocsOrderingTablesMatchOracle",
+	"pv-order-brew":    "internal/syver.TestDocsBrewOrderingTable",
 	// docs/container_image.md
 	"e2e:fips-container": "ci/fips-e2e.sh",
 	// README.md

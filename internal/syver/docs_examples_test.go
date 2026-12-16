@@ -24,8 +24,12 @@ import (
 // directory, included into the page with pymdownx.snippets. Each file starts
 // with a header the page does not show:
 //
-//	# example-manager: rpm | dpkg | apk | pacman | none
+//	# example-manager: rpm | dpkg | apk | pacman | brew | none
 //	# example-installed: <package> <version> [<version>...]   (repeatable)
+//	# example-brew: formula <name> <keg>... | cask <token> <version> | alias <name> <formula>/<keg> | none
+//	                (repeatable; brew only: the Homebrew installation the
+//	                example runs against, built by fakeHomebrew; "none" is a
+//	                Mac without one)
 //	# example-expect: pass | fail | error <first line of the error> | count <n> failed <n>
 //	# example-release: <x.y.z>   (optional: the page shows that release's output)
 //
@@ -36,6 +40,7 @@ type docExample struct {
 	name      string
 	manager   string
 	installed map[string][]string
+	brew      []string
 	expect    string
 	release   string
 }
@@ -65,6 +70,8 @@ func readDocExample(t *testing.T, root, name string) docExample {
 				t.Fatalf("%s: example-installed needs a name and a version: %q", name, line)
 			}
 			ex.installed[f[0]] = f[1:]
+		case "example-brew":
+			ex.brew = append(ex.brew, val)
 		case "example-expect":
 			ex.expect = val
 		case "example-release":
@@ -76,20 +83,34 @@ func readDocExample(t *testing.T, root, name string) docExample {
 	if ex.manager == "" || ex.expect == "" {
 		t.Fatalf("%s: needs example-manager and example-expect", name)
 	}
+	if (ex.manager == "brew") != (len(ex.brew) > 0) || (ex.manager == "brew" && len(ex.installed) > 0) {
+		t.Fatalf("%s: example-brew, and only example-brew, describes a brew host", name)
+	}
 	return ex
 }
 
 // exampleSystem is the host an example describes: a package backend that
 // reports the header's installed versions, the real file backend, and the
 // manager's ordering answered from the captured oracle tables. With manager
-// "none" it is a host with no package manager.
-func exampleSystem(t *testing.T, ex docExample) *system.System {
+// "none" it is a host with no package manager. With manager "brew" it is the
+// real Homebrew backend and ordering, reading a Homebrew installation built
+// from the example-brew lines; ok is false when that needs a symbolic link
+// this host cannot make.
+func exampleSystem(t *testing.T, ex docExample) (sys *system.System, ok bool) {
 	t.Helper()
-	sys := &system.System{NewFile: system.NewDefFile}
-	if ex.manager == "none" {
+	sys = &system.System{NewFile: system.NewDefFile}
+	switch ex.manager {
+	case "none":
 		sys.NewPackage = system.NewNullPackage
 		sys.NewPackageVersionScheme = func() (system.PackageVersionScheme, error) { return nil, system.ErrNoPackageManager }
-		return sys
+		return sys, true
+	case "brew":
+		root, ok := t.TempDir(), true
+		if !slices.Equal(ex.brew, []string{"none"}) {
+			root, ok = fakeHomebrew(t, ex.brew)
+		}
+		sys.UseHomebrewRoot(root, "arm64")
+		return sys, ok
 	}
 	scheme, err := vercmporacle.Load(ex.manager)
 	if err != nil {
@@ -99,7 +120,7 @@ func exampleSystem(t *testing.T, ex docExample) *system.System {
 		return &examplePackage{name: name, versions: ex.installed[name]}
 	}
 	sys.NewPackageVersionScheme = func() (system.PackageVersionScheme, error) { return scheme, nil }
-	return sys
+	return sys, true
 }
 
 type examplePackage struct {
@@ -119,15 +140,20 @@ func (p *examplePackage) Versions() ([]string, error) {
 
 // runDocExample loads an example through the real loader, validates it on
 // its described host, and returns the results and the default (rspecish)
-// output with the duration zeroed.
-func runDocExample(t *testing.T, root string, ex docExample) ([]resource.TestResult, string) {
+// output with the duration zeroed. ok is false when this host cannot build
+// the example's host (see exampleSystem); nothing was run.
+func runDocExample(t *testing.T, root string, ex docExample) ([]resource.TestResult, string, bool) {
 	t.Helper()
 	path := filepath.Join(root, filepath.FromSlash(pkgVersionExamples), ex.name)
 	cfg, err := loadSyverConfig(nil, "", path, nil, false)
 	if err != nil {
 		t.Fatalf("%s: load: %v", ex.name, err)
 	}
-	out, err := runValidation(t.Context(), exampleSystem(t, ex), *cfg, nil, 1)
+	sys, ok := exampleSystem(t, ex)
+	if !ok {
+		return nil, "", false
+	}
+	out, err := runValidation(t.Context(), sys, *cfg, nil, 1)
 	if err != nil {
 		t.Fatalf("%s: %v", ex.name, err)
 	}
@@ -149,7 +175,7 @@ func runDocExample(t *testing.T, root string, ex docExample) ([]resource.TestRes
 	}
 	var buf bytes.Buffer
 	outputer.Output(&buf, replay, util.OutputConfig{})
-	return results, zeroDuration(buf.String())
+	return results, zeroDuration(buf.String()), true
 }
 
 var durationLine = regexp.MustCompile(`(?m)^Total Duration: [0-9.]+s$`)
@@ -276,6 +302,7 @@ func TestDocsPackageVersionExamples(t *testing.T) {
 	}
 	examples := map[string]docExample{}
 	outputsByName := map[string]string{}
+	unrunnable := map[string]bool{}
 	for _, e := range entries {
 		name := e.Name()
 		if !strings.HasSuffix(name, ".yaml") {
@@ -284,13 +311,18 @@ func TestDocsPackageVersionExamples(t *testing.T) {
 		}
 		ex := readDocExample(t, root, name)
 		examples[name] = ex
-		results, out := runDocExample(t, root, ex)
+		if !included[name] {
+			t.Errorf("%s is on no page under docs/", name)
+		}
+		results, out, ok := runDocExample(t, root, ex)
+		if !ok {
+			t.Logf("%s: not run, this host cannot make the symbolic link it needs", name)
+			unrunnable[name] = true
+			continue
+		}
 		outputsByName[name] = out
 		if err := checkExpect(results, ex.expect); err != nil {
 			t.Errorf("%s: %v\noutput:\n%s", name, err, out)
-		}
-		if !included[name] {
-			t.Errorf("%s is on no page under docs/", name)
 		}
 	}
 	for _, inc := range incs {
@@ -299,7 +331,7 @@ func TestDocsPackageVersionExamples(t *testing.T) {
 			t.Errorf("%s includes %s, which does not exist", inc.page, inc.file)
 			continue
 		}
-		if !inc.hasConsole || ex.release != "" {
+		if !inc.hasConsole || ex.release != "" || unrunnable[inc.file] {
 			continue
 		}
 		got := strings.TrimRight(outputsByName[inc.file], "\n")
@@ -400,10 +432,51 @@ func TestDocsOrderingTablesMatchOracle(t *testing.T) {
 	}
 }
 
+// The Homebrew ordering table on docs/package-versions.md is what Syver's
+// Homebrew ordering answers, through the same scheme a brew host uses.
+// Homebrew ships no tool that orders versions, so there is no captured oracle
+// table for it; TestBrewNumericOrdering (system) holds the rows checked
+// against Homebrew's own rules.
+//
+// REVERT-PROOF: flipping one cell (3.0.7_1 against 3.0.7, to "same") fails
+// that row.
+func TestDocsBrewOrderingTable(t *testing.T) {
+	t.Parallel()
+	sys := &system.System{}
+	sys.UseHomebrewRoot(t.TempDir(), "arm64")
+	scheme, err := sys.PackageVersionScheme()
+	if err != nil {
+		t.Fatal(err)
+	}
+	rows := doctest.TableRows(doctest.Block(t, "docs/package-versions.md", "pv-order-brew"))
+	if !slices.Equal(rows[0], []string{"a", "b", "result"}) {
+		t.Fatalf("pv-order-brew: header %q, want a, b, result", rows[0])
+	}
+	if len(rows) < 3 {
+		t.Errorf("pv-order-brew has %d rows", len(rows)-1)
+	}
+	for _, r := range rows[1:] {
+		a, b := strings.Trim(r[0], "`"), strings.Trim(r[1], "`")
+		want, ok := orderingWords[r[2]]
+		if !ok {
+			t.Errorf("pv-order-brew: %s against %s: %q is not newer, older, same or refused", a, b, r[2])
+			continue
+		}
+		n, err := scheme.Compare(t.Context(), a, b)
+		got := strconv.Itoa(n)
+		if err != nil {
+			got = "error"
+		}
+		if got != want {
+			t.Errorf("pv-order-brew: %s against %s: the page says %s, Syver says %s (%v)", a, b, r[2], got, err)
+		}
+	}
+}
+
 // T-D3: the error messages the pages quote are the ones Syver prints.
 //
 // REVERT-PROOF: rewording resource.ErrVersionConstraintOutsidePackage fails
-// its two rows.
+// its two rows; rewording system.ErrBrewNoPrefix fails its two.
 func TestDocsQuoteErrorText(t *testing.T) {
 	t.Parallel()
 	root, err := doctest.RepoRoot()
@@ -413,6 +486,10 @@ func TestDocsQuoteErrorText(t *testing.T) {
 	epochFormat := (&system.EpochError{Package: "P", Installed: "I", Epoch: "E", Operand: "O", Operator: ">="}).Error()
 	_, epochTail, _ := strings.Cut(epochFormat, "(epoch E); ")
 	epochTail, _, _ = strings.Cut(epochTail, `"`)
+	// The Homebrew messages as the pages quote them, for the names they use.
+	alias := (&system.BrewAliasError{Name: "openssl", Formula: "openssl@3"}).Error()
+	ambiguous := (&system.BrewAmbiguousError{Name: "docker"}).Error()
+	unorderable := (&system.UnorderableVersionError{Package: "openssh", Version: "10.2p1"}).Error()
 	for _, q := range []struct {
 		text  string
 		pages []string
@@ -421,6 +498,11 @@ func TestDocsQuoteErrorText(t *testing.T) {
 		{resource.ErrVersionConstraintOutsidePackage.Error(), []string{"package-versions.md", "gossfile.md"}},
 		{epochTail, []string{"package-versions.md"}},
 		{`has no operator; use "=" for an exact version`, []string{"package-versions.md"}},
+		{system.ErrBrewNoPrefix.Error(), []string{"package-versions.md", "cli.md"}},
+		{system.ErrBrewNotMacOS.Error(), []string{"package-versions.md", "cli.md"}},
+		{alias, []string{"package-versions.md"}},
+		{ambiguous, []string{"package-versions.md"}},
+		{unorderable, []string{"package-versions.md"}},
 	} {
 		for _, page := range q.pages {
 			b, err := os.ReadFile(filepath.Join(root, "docs", page))

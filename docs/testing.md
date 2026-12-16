@@ -74,7 +74,7 @@ with `|| true`), so `test-short-all`, `pre-push`, and CI's separate lint job agr
 | --- | --- | --- |
 | [`.github/workflows/golangci.yaml`](https://github.com/krameff/syver/blob/main/.github/workflows/golangci.yaml) | `lint` | golangci-lint |
 | | `coverage` | `make test`, **`make test-discovery-e2e`**, **`make test-depends-on-e2e`**, **`./ci/security-scan.sh`**, **`./ci/trivyignore-check.sh`** |
-| | `integration-test-*` | `make rockylinux9`, `jammy`, darwin, windows, etc. (includes discovery + depends-on E2E) |
+| | `integration-test-*` | `make rockylinux9`, `jammy`, darwin, windows, etc. (includes discovery + depends-on E2E); on `macos-latest` also **`ci/brew-crosscheck.sh`**, which checks every formula and cask the runner's Homebrew lists against what Syver reads |
 | [`.github/workflows/codeql.yml`](https://github.com/krameff/syver/blob/main/.github/workflows/codeql.yml) | `analyze` | CodeQL static analysis for Go and GitHub Actions workflows |
 | [`.github/workflows/docs.yaml`](https://github.com/krameff/syver/blob/main/.github/workflows/docs.yaml) | `lint` | markdownlint-cli2 on docs |
 | | `build` | `mkdocs build --strict`, failing on a broken link, anchor or snippet (same as `make docs`) |
@@ -262,6 +262,8 @@ which green they are looking at.
 | `TestDocsPackageVersionExamples` | `docs_examples_test.go` | Every file in `examples/package-versions/` runs through the real loader against the host its header describes and gives the result the header expects; every console block shown after one on a page is what Syver prints |
 | `TestDocsOrderingTablesMatchOracle` | `docs_examples_test.go` | Every row of the ordering tables in `docs/package-versions.md` is in the package manager's captured oracle table with the same answer |
 | `TestDocsQuoteErrorText` | `docs_examples_test.go` | The pages quote the package error messages exactly |
+| `TestDocsBrewOrderingTable` | `docs_examples_test.go` | The Homebrew ordering table in `docs/package-versions.md` is what Syver's Homebrew ordering answers |
+| `TestAddRaisesSyverVersionForBrew` / `TestAutoAddOnBrew` | `add_brew_test.go` | `add package` on Homebrew sets `syver-version: 0.24.0`; `autoadd` leaves out an alias with a warning and a path quietly |
 
 ### Package `matchers`
 
@@ -337,6 +339,10 @@ which green they are looking at.
 | `TestNormalizePort` | `port_test.go` | Port string normalization (`tcp:`/`udp:` prefix) |
 | `TestResolvePackageManagerName` | `system_test.go` | `--package` and detection pick the package backend and its version ordering; nothing detected is no package manager on every OS |
 | `TestSplitForConstraint` | `package_version_test.go` | The epoch and release rules, per package manager |
+| `TestBrewPrefix` / `TestResolveDarwin` | `package_brew_test.go` | Homebrew found by its directories only, per architecture, never from the environment or `PATH`; macOS without it has no package manager |
+| `TestBrewFormula` / `TestBrewCask` / `TestBrewUnreadableRack` | `package_brew_test.go` / `package_brew_posix_test.go` | Installed formulae (a keg with a receipt) and casks (the newest install metadata), capped listings, links and unreadable directories as errors |
+| `TestBrewNames` / `TestBrewAliases` | `package_brew_test.go` | Names checked before any file is read; `formula/` and `cask/`; an alias in `opt/` is an error naming the formula |
+| `TestBrewNumericOrdering` / `FuzzCompareBrewNumeric` | `package_brew_version_test.go` | Homebrew versions of digits and dots with a revision, ordered as Homebrew orders them; other shapes an error |
 | `TestOperandGrammarDpkg` / `TestOperandGrammarApk` | `package_version_grammar_test.go` | Constraint versions checked against `dpkg --validate-version` and `apk version -c` verdicts captured in containers (`testdata/vercmp/*-valid.tsv`) |
 | `TestResolveTool` / `TestResolveToolModeBits` | `package_tool_test.go` / `package_tool_posix_test.go` | Comparison tools found only in fixed directories, regular files not writable by others |
 | `TestCompareToolEnvAndCap` | `package_tool_posix_test.go` | Comparison tools run with only `LC_ALL` and `PATH` set, and output over 4 KiB is an error |
@@ -470,8 +476,12 @@ cannot run together and will produce "configuration not found" warnings on pull 
     # example-expect: fail
     ```
 
-    `example-manager` is `rpm`, `dpkg`, `apk`, `pacman` or `none` (a host with no package
-    manager); `example-installed` names a package and its installed versions, once per package;
+    `example-manager` is `rpm`, `dpkg`, `apk`, `pacman`, `brew` or `none` (a host with no package
+    manager); `example-installed` names a package and its installed versions, once per package.
+    A `brew` example describes the Homebrew installation instead, one `example-brew` line each:
+    `formula <name> <version>...`, `cask <token> <version>`, `alias <name> <formula>/<version>`,
+    or `none` for a Mac without Homebrew; the test builds that tree and reads it with the real
+    Homebrew backend;
     `example-expect` is `pass`, `fail`, `error <the first line of the error>` or
     `count <n> failed <n>`. `TestDocsPackageVersionExamples` runs the file and, when the page
     shows a `console` block straight after the include, compares it with what Syver prints.

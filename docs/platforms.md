@@ -149,9 +149,9 @@ This matrix attempts to track parity across platforms.
 |                     | filesystem          | {{ fully_supported }}   | {{ not_implemented }}  | {{ fully_supported }}   |
 |                     | usage               | {{ fully_supported }}   | {{ not_implemented }}  | {{ fully_supported }}   |
 | **matching**        |                     | {{ fully_supported }}   | {{ no_data }}          | {{ no_data }}           |
-| **package**         |                     | {{ fully_supported }}   | {{ not_implemented }}  | {{ not_implemented }}   |
-|                     | installed           | {{ fully_supported }}   | {{ not_implemented }}  | {{ not_implemented }}   |
-|                     | versions            | {{ fully_supported }}   | {{ not_implemented }}  | {{ not_implemented }}   |
+| **package**         |                     | {{ fully_supported }}   | {{ work_partially }}   | {{ not_implemented }}   |
+|                     | installed           | {{ fully_supported }}   | {{ work_partially }}   | {{ not_implemented }}   |
+|                     | versions            | {{ fully_supported }}   | {{ work_partially }}   | {{ not_implemented }}   |
 | **pkg-baseline**    |                     | {{ fully_supported }}   | {{ n_a }}              | {{ n_a }}               |
 |                     | installed           | {{ fully_supported }}   | {{ n_a }}              | {{ n_a }}               |
 |                     | ignore              | {{ fully_supported }}   | {{ n_a }}              | {{ n_a }}               |
@@ -183,6 +183,11 @@ This matrix attempts to track parity across platforms.
 |                     | groups              | {{ fully_supported }}   | {{ not_implemented }}  | {{ work_partially }}    |
 |                     | home                | {{ fully_supported }}   | {{ not_implemented }}  | {{ work_partially }}    |
 |                     | shell               | {{ fully_supported }}   | {{ not_implemented }}  | {{ n_a }}               |
+
+**`package:` on macOS reads Homebrew only** (Syver 0.24.0 or later): formulae
+and casks it installed. Software installed another way reads as not installed,
+and `version-constraint` orders only versions made of digits and dots with an
+optional `_<revision>`. See [Homebrew (macOS)](package-versions.md#homebrew-macos).
 
 **`user:` `groups:` on Windows** lists the local groups the account belongs to,
 plus its primary group, without a domain prefix. Other domain groups and logon
@@ -221,13 +226,16 @@ reported by the OS always carry it, unlike Linux/macOS.
 
 ### Linux and macOS: behaviour changes in 0.24.0
 
-* `package:` on a host where no package manager is detected (no recognised
-  distribution, none of rpm, dpkg, apk or pacman found, and no `--package`)
-  now fails every check with
+* `package:` on a host where no package manager is detected (a Linux host
+  with no recognised distribution and none of rpm, dpkg, apk or pacman found,
+  or a Mac without Homebrew, and no `--package`) now fails every check with
   `could not detect Package type on this system, please use --package flag to
   explicitly set it`. Earlier releases reported every package as not
   installed there, so `installed: false` passed without checking anything. See
   [When no package manager is detected](package-versions.md#when-no-package-manager-is-detected).
+* `package:` on a Mac with Homebrew checks Homebrew's formulae and casks.
+  Earlier releases reported every package there as not installed. A `dpkg` or
+  `rpm` that Homebrew installed is no longer taken for the package manager.
 
 ### Windows: behaviour changes since 0.11.0
 
