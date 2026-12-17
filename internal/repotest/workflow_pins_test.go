@@ -25,7 +25,14 @@ var (
 	// case in context names, property names and function names, and allow
 	// whitespace around operators and arguments, so this does too.
 	// secrets.* is the object filter, which yields every secret's value.
-	signingSecretRe = regexp.MustCompile(`(?i)secrets\s*(\.\s*(gpg_|\*)|\[)|tojson\s*\(\s*secrets\s*\)`)
+	signingSecretRe = regexp.MustCompile(`(?i)secrets\s*(\.\s*(gpg_|mldsa_|\*)|\[)|tojson\s*\(\s*secrets\s*\)`)
+	// ed25519SecretRe matches the Ed25519 key's secrets, which nothing reads
+	// from 0.24.0.
+	ed25519SecretRe = regexp.MustCompile(`(?i)secrets\s*\.\s*gpg_(private_key|passphrase)\b`)
+	// signerBuildRe matches building the ML-DSA signer from this tree.
+	signerBuildRe = regexp.MustCompile(`(?m)\bgo build\b[^\n]*\s\./internal/cmd/mldsasign(\s|$)`)
+	// signerFetchRe matches fetching or running the signer some other way.
+	signerFetchRe = regexp.MustCompile(`\bgo (install|run)\b|mldsasign\S*@`)
 	// statusFunctionRe matches the status functions that let a job run when
 	// a job it needs did not succeed.
 	statusFunctionRe = regexp.MustCompile(`(?i)\b(always|failure|cancelled)\s*\(`)
@@ -45,6 +52,18 @@ type workflowStep struct {
 	name  string // the step's name:, or its uses: when it has none
 	uses  string
 	with  *yaml.Node // nil when the step has no with:
+	node  *yaml.Node // the step's mapping
+}
+
+// run returns the step's run: script, or "".
+func (s workflowStep) run() string {
+	v, _ := scalarValue(mapValue(s.node, "run"))
+	return v
+}
+
+// env returns the step's env.<key>, and whether it is set.
+func (s workflowStep) env(key string) (string, bool) {
+	return scalarValue(mapValue(mapValue(s.node, "env"), key))
 }
 
 func (s workflowStep) String() string {
@@ -230,7 +249,7 @@ func loadWorkflows(t *testing.T) ([]*workflowJob, []workflowStep) {
 				if !ok {
 					name = uses
 				}
-				steps = append(steps, workflowStep{job: job, index: j, name: name, uses: uses, with: mapValue(st, "with")})
+				steps = append(steps, workflowStep{job: job, index: j, name: name, uses: uses, with: mapValue(st, "with"), node: st})
 			}
 		}
 	}
@@ -342,7 +361,7 @@ func checkPinned(t *testing.T, what string, steps []workflowStep, min int, value
 // ${{ secrets.gpg_passphrase }}, ${{ Secrets.GPG_PASSPHRASE }},
 // ALL: ${{ toJSON(secrets) }}, ${{ toJson(secrets) }} or
 // ${{ toJSON( secrets ) }}, ${{ toJSON(secrets.*) }} or
-// ${{ join(secrets.*, ',') }} to a docker-syver.yaml step's env fails 4; a
+// ${{ join(secrets.*, ',') }} to a docker-syver.yaml step's env fails 4, and so does X: ${{ secrets.MLDSA_PRIVATE_KEY }}; a
 // second release.yaml job that reuses build's environment and the goreleaser
 // step's env through YAML aliases (environment: *rel, env: *keys), or build
 // itself through a merge key, fails 4;
@@ -350,7 +369,13 @@ func checkPinned(t *testing.T, what string, steps []workflowStep, min int, value
 // 4; environment: release on gate fails 4 and 5; if: always() on build fails
 // 5; removing driver-opts from release.yaml's buildx step fails 6, and so
 // does a second driver-opts line network=host,image=moby/buildkit:latest or
-// "image=moby/buildkit:buildx-stable-1".
+// "image=moby/buildkit:buildx-stable-1". Moving the ML-DSA key check after
+// the goreleaser step fails 7, and so do building the signer with
+// `go install github.com/krameff/syver/internal/cmd/mldsasign@latest`,
+// misspelling the goreleaser step's secret as secrets.MLDSA_PRIVATE_KEYS and
+// deleting the step that verifies the published ML-DSA signatures; leaving the
+// Ed25519 key's import in place fails 8, and so does removing the gate's
+// ./ci/mldsa-interop.sh step.
 func TestWorkflowToolPins(t *testing.T) {
 	jobs, steps := loadWorkflows(t)
 
@@ -455,4 +480,83 @@ func TestWorkflowToolPins(t *testing.T) {
 			}
 			return images[0], nil
 		})
+
+	// 7. The ML-DSA signer is built from this tree, and the key is checked,
+	// before goreleaser signs with it; the signatures are checked after.
+	var buildSteps []workflowStep
+	for _, s := range steps {
+		if s.job == build {
+			buildSteps = append(buildSteps, s)
+		}
+	}
+	gor, signer, guard, postSign := -1, -1, -1, -1
+	for _, s := range buildSteps {
+		r := s.run()
+		switch {
+		case strings.HasPrefix(strings.ToLower(strings.TrimSpace(s.uses)), "goreleaser/goreleaser-action@"):
+			if gor < 0 {
+				gor = s.index
+			}
+		case signerBuildRe.MatchString(r):
+			if signer < 0 {
+				signer = s.index
+			}
+		case strings.Contains(r, "mldsasign check krameff-syver-key-mldsa.pem"):
+			if guard < 0 {
+				guard = s.index
+			}
+		}
+	}
+	for _, s := range buildSteps {
+		r := s.run()
+		if gor >= 0 && s.index > gor && strings.Contains(r, ".mldsa.sig") && strings.Contains(r, "openssl pkeyutl -verify") &&
+			strings.Contains(r, "krameff-syver-key-mldsa.pem") {
+			postSign = s.index
+		}
+	}
+	switch {
+	case gor < 0:
+		t.Errorf("%s job build: no goreleaser step", releaseWorkflow)
+	case signer < 0 || signer > gor:
+		t.Errorf("%s job build: no step builds ./internal/cmd/mldsasign with go build before the goreleaser step (signer step %d, goreleaser step %d)",
+			releaseWorkflow, signer+1, gor+1)
+	case guard < 0 || guard > gor || guard < signer:
+		t.Errorf("%s job build: no step runs `mldsasign check krameff-syver-key-mldsa.pem` after the signer is built and before the goreleaser step (check step %d, signer step %d, goreleaser step %d)",
+			releaseWorkflow, guard+1, signer+1, gor+1)
+	case postSign < 0:
+		t.Errorf("%s job build: no step after goreleaser verifies the .mldsa.sig files with openssl pkeyutl -verify and krameff-syver-key-mldsa.pem", releaseWorkflow)
+	}
+	const keyExpr = "${{ secrets.MLDSA_PRIVATE_KEY }}"
+	for _, i := range []int{guard, gor} {
+		if i < 0 {
+			continue
+		}
+		s := buildSteps[i]
+		if v, ok := s.env("MLDSA_PRIVATE_KEY"); !ok || v != keyExpr {
+			t.Errorf("%s: env.MLDSA_PRIVATE_KEY is %q (set: %v), want %q", s, v, ok, keyExpr)
+		}
+	}
+	for _, s := range steps {
+		if r := s.run(); strings.Contains(r, "mldsasign") && signerFetchRe.MatchString(r) {
+			t.Errorf("%s: fetches or runs mldsasign with go install, go run or an @version; build it from this tree with go build", s)
+		}
+	}
+
+	// 8. Nothing reads the Ed25519 key's secrets, and the gate checks the
+	// ML-DSA signatures with OpenSSL.
+	for _, job := range jobs {
+		if ed25519SecretRe.MatchString(nodeText(job.node)) {
+			t.Errorf("%s job %s reads secrets.GPG_PRIVATE_KEY or secrets.GPG_PASSPHRASE; releases are no longer signed with the Ed25519 key",
+				job.file, job.id)
+		}
+	}
+	interop := false
+	for _, s := range steps {
+		if s.job == gate && strings.Contains(s.run(), "./ci/mldsa-interop.sh") {
+			interop = true
+		}
+	}
+	if !interop {
+		t.Errorf("%s job gate does not run ./ci/mldsa-interop.sh", releaseWorkflow)
+	}
 }

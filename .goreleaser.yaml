@@ -166,8 +166,8 @@ checksum:
     - glob: ./extras/dcsyver/dcsyver*
     - glob: ./extras/ksyver/ksyver*
     - glob: ./extras/sbxsyver/sbxsyver*
-    - glob: ./krameff-syver-key.asc
     - glob: ./krameff-syver-key-rsa.asc
+    - glob: ./krameff-syver-key-mldsa.pem
 
 # SPDX, one document per archive. Chosen over CycloneDX deliberately: it is
 # goreleaser's own default and the format federal consumers expect, and the
@@ -222,47 +222,15 @@ sboms:
 # on purpose: an unsigned SBOM sitting beside a signed checksum leaves a
 # consumer to guess which one is authoritative.
 #
-# Two keys: the Ed25519 key writes `.sig`, the RSA-4096 key writes `.rsa.sig`
-# (a FIPS-mode gpg rejects Ed25519). Each key gets its own file because a
-# `.sig` holding both signatures makes `gpg --verify` exit 2 for anyone who
-# has imported only one of the keys.
+# Two keys, each writing its own file:
+#   * the RSA-4096 OpenPGP key writes `.rsa.sig`, checked with gpg, including
+#     gpg in FIPS mode;
+#   * the ML-DSA-87 key (FIPS 204) writes `.mldsa.sig`, a raw signature over
+#     the file's bytes, checked with OpenSSL 3.5 or later against
+#     krameff-syver-key-mldsa.pem. `mldsasign` is built from
+#     internal/cmd/mldsasign by release.yaml and found on PATH; it reads the
+#     key on stdin and exits non-zero on any failure.
 signs:
-  - id: gpg
-    cmd: gpg
-    signature: "${artifact}.sig"
-    args:
-      - "--batch"
-      - "--pinentry-mode"
-      - "loopback"
-      - "--passphrase-fd"
-      - "0"
-      - "-u"
-      - "{{ .Env.GPG_FINGERPRINT }}"
-      - "--output"
-      - "${signature}"
-      - "--detach-sign"
-      - "${artifact}"
-    artifacts: checksum
-    stdin: "{{ .Env.GPG_PASSPHRASE }}"
-
-  - id: gpg-sbom
-    cmd: gpg
-    signature: "${artifact}.sig"
-    args:
-      - "--batch"
-      - "--pinentry-mode"
-      - "loopback"
-      - "--passphrase-fd"
-      - "0"
-      - "-u"
-      - "{{ .Env.GPG_FINGERPRINT }}"
-      - "--output"
-      - "${signature}"
-      - "--detach-sign"
-      - "${artifact}"
-    artifacts: sbom
-    stdin: "{{ .Env.GPG_PASSPHRASE }}"
-
   - id: gpg-rsa
     cmd: gpg
     signature: "${artifact}.rsa.sig"
@@ -298,6 +266,28 @@ signs:
       - "${artifact}"
     artifacts: sbom
     stdin: "{{ .Env.GPG_RSA_PASSPHRASE }}"
+
+  - id: mldsa
+    cmd: mldsasign
+    signature: "${artifact}.mldsa.sig"
+    args:
+      - "sign"
+      - "-o"
+      - "${signature}"
+      - "${artifact}"
+    artifacts: checksum
+    stdin: "{{ .Env.MLDSA_PRIVATE_KEY }}"
+
+  - id: mldsa-sbom
+    cmd: mldsasign
+    signature: "${artifact}.mldsa.sig"
+    args:
+      - "sign"
+      - "-o"
+      - "${signature}"
+      - "${artifact}"
+    artifacts: sbom
+    stdin: "{{ .Env.MLDSA_PRIVATE_KEY }}"
 
 release:
   # The list under checksum.extra_files above, so every file published here is
