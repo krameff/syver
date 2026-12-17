@@ -22,24 +22,29 @@ Releases are assembled on `devel` and merged to `main` at release time, so from
 
 Every tag from v0.7.0 onward is annotated and GPG-signed.
 
-**Two different keys sign two different things, and confusing them makes a good
-signature look like a bad one.**
+**The tag and the release artifacts are signed with different keys, and
+confusing them makes a good signature look like a bad one.**
 
 | What | Signed by | Key |
 | --- | --- | --- |
 | Git tags | the maintainer's own key | `5154CE6E4F8712D87B9C870DCC071079D4E84F77` |
 | Release artifacts v0.7.0 to v0.23.0: `SHA256SUMS`, the SBOMs (`.sig`) | the project signing key, published as [`krameff-syver-key.asc`](krameff-syver-key.asc) | `CD218D529C95DC65A71F18D84C9E5095CABE5092` |
 | Release artifacts from v0.20.0: `SHA256SUMS`, the SBOMs (`.rsa.sig`) | the project RSA-4096 key, which also works with FIPS-mode gpg, published as [`krameff-syver-key-rsa.asc`](krameff-syver-key-rsa.asc) | `AC1C7F6FEC28F09F8DCF352DDBEADDD13E62F866` |
+| Release artifacts from v0.24.0: `SHA256SUMS`, the SBOMs (`.mldsa.sig`) | the project ML-DSA-87 key (FIPS 204, checked with OpenSSL 3.5+, not gpg), published as [`krameff-syver-key-mldsa.pem`](krameff-syver-key-mldsa.pem) | `73b1fd2efc6587bc4ce63bd1b452cd12277b0058b4b10950c9a598080943d954`, the SHA-256 of the key's DER encoding: `openssl pkey -pubin -in krameff-syver-key-mldsa.pem -outform DER` piped to `sha256sum` |
 
-So importing `krameff-syver-key.asc` and then running `git verify-tag` will
-report that it has no public key for the signature. That is expected, not a
-problem with the tag. Verify each with the key that signed it:
+So importing an artifact key such as `krameff-syver-key-rsa.asc` and then
+running `git verify-tag` will report that it has no public key for the
+signature. That is expected, not a problem with the tag. Verify the tag with
+the maintainer key:
 
 ```sh
-git verify-tag v0.11.2                     # maintainer key
-gpg --verify syver_0.11.2_SHA256SUMS.sig \
-             syver_0.11.2_SHA256SUMS       # project key
+git verify-tag v0.23.0                     # maintainer key
 ```
+
+Verify the release artifacts with the key the table names for each signature
+file, as
+[Verifying release signatures](docs/installation.md#verifying-release-signatures)
+shows.
 
 This line previously read "signed with the same key", which had no antecedent
 and invited exactly that mistake.

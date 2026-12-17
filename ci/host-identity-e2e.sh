@@ -493,7 +493,7 @@ for p in "${PAGES[@]}"; do
   for n in $(doc_example_names "${p}" e2e:); do
     n="${n#e2e:}"
     # Other scripts own their own prefixes.
-    case "${n}" in fips-*) continue ;; esac
+    case "${n}" in fips-* | sig-* | mldsa-*) continue ;; esac
     grep -qxE "${KNOWN_RE}" <<<"${n}" || fail "${n}" "${p} marks an example this script does not run"
   done
 done

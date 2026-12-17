@@ -122,14 +122,15 @@ Everything in [Nothing to change](#nothing-to-change) carries over as it is.
 ### Verifying releases
 
 Upstream `goss-org/goss` publishes no signatures. This fork GPG-signs its
-release checksums.
+release checksums and, from 0.24.0, also signs them with ML-DSA.
 
 Releases 0.7.0 to 0.23.0 are signed with `krameff-syver-key.asc`, fingerprint
 `CD218D529C95DC65A71F18D84C9E5095CABE5092`, in `.sig` files. From 0.20.0 each
 release is also signed with the RSA-4096 key `krameff-syver-key-rsa.asc`
 (`AC1C7F6FEC28F09F8DCF352DDBEADDD13E62F866`), in `.rsa.sig` files, which also
 work where gpg runs in FIPS mode. Releases after 0.23.0 have no `.sig` file.
-If you imported the earlier
+From 0.24.0 they also carry a post-quantum `.mldsa.sig`, checked with OpenSSL
+3.5 or later. If you imported the earlier
 `krameff-goss-key.asc` from a 0.6.0 release, import the new one as well: the
 old key will not verify 0.7.0 artifacts. See
 [Verifying release signatures](installation.md#verifying-release-signatures).
