@@ -70,6 +70,14 @@ type Config struct {
 	// not mix with a machine-readable result on OutputWriter. nil means
 	// os.Stderr.
 	ErrWriter io.Writer
+	// HostID is --host-id / SYVER_HOST_ID: when set, the host block's id,
+	// written verbatim with id-source "override".
+	HostID string
+	// Labels are --label / SYVER_LABELS, each "key=value".
+	Labels []string
+	// AppVersion is the version `syver --version` prints, written to the run
+	// block. Empty falls back to Version, then "(devel)".
+	AppVersion string
 }
 
 // TimeOutMilliSeconds is the timeout as milliseconds
@@ -247,8 +255,49 @@ func WithDisabledResourceTypes(t ...string) ConfigOption {
 	}
 }
 
+// OutputConfig is what a formatter is given besides the results.
 type OutputConfig struct {
 	FormatOptions []string
+	// Host and Run are written by the json, structured and junit formats when
+	// set. nil writes no host or run block, which is what every caller that
+	// does not set them gets.
+	Host *HostInfo
+	Run  *RunInfo
+}
+
+// HostInfo is the host block: which host a run's output came from. It is
+// identity the host reports about itself, not authentication. The JSON key
+// order is the field order.
+type HostInfo struct {
+	// ID is the override verbatim, else a derivation of the OS machine
+	// identifier (never the identifier itself), else the host name. Empty
+	// only when IDSource is "none".
+	ID string `json:"id"`
+	// IDSource names where ID came from: override, machine-id,
+	// machine-guid, platform-uuid, dmi-uuid, hostname or none.
+	IDSource string `json:"id-source"`
+	// Fingerprint is 64 lowercase hex characters: sha256 over the OS machine
+	// identifier, the counted network interfaces' MAC addresses and the host
+	// name. The override never enters it.
+	Fingerprint string `json:"fingerprint"`
+	// FingerprintSignals lists which of machine-id, mac and hostname
+	// contributed to Fingerprint, in that order.
+	FingerprintSignals []string `json:"fingerprint-signals"`
+	// Hostname is the system host name if it is a valid host name, else "".
+	Hostname  string `json:"hostname"`
+	OS        string `json:"os"`
+	Arch      string `json:"arch"`
+	Container bool   `json:"container"`
+	// Labels are the operator's labels; never nil in output.
+	Labels map[string]string `json:"labels"`
+}
+
+// RunInfo is what the caller knows about a run before its results exist. The
+// formatters add the start and end times from the results.
+type RunInfo struct {
+	SyverVersion string
+	// Spec is the absolute path of the spec, or "-" for stdin.
+	Spec string
 }
 
 type format string
