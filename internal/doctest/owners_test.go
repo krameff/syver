@@ -61,6 +61,34 @@ var docExampleOwners = map[string]string{
 	// README.md
 	"e2e:fips-readme-version":    "ci/fips-e2e.sh",
 	"e2e:fips-readme-host-check": "ci/fips-e2e.sh",
+	// docs/host-identity.md
+	"spec-one-check":                  "outputs.TestDocHostIdentityExamples",
+	"json-full":                       "outputs.TestDocHostIdentityExamples",
+	"structured-full":                 "outputs.TestDocHostIdentityExamples",
+	"junit-full":                      "outputs.TestDocHostIdentityExamples",
+	"error-host-id":                   "cmd/syver.TestDocHostFlagErrors",
+	"error-labels":                    "cmd/syver.TestDocHostFlagErrors",
+	"spec-hostname":                   "internal/syver.TestDocHostnameExamples",
+	"spec-hostname-rendered":          "internal/syver.TestDocHostnameExamples",
+	"error-hostname":                  "internal/syver.TestDocHostnameExamples",
+	"src-windows":                     "internal/hostinfo.TestWindowsCollectorLive",
+	"src-macos":                       "internal/hostinfo.TestDarwinCollectorLive",
+	"e2e:python-recipe":               "ci/host-identity-e2e.sh",
+	"e2e:systemd-id128":               "ci/host-identity-e2e.sh",
+	"e2e:regen-machine-id":            "ci/host-identity-e2e.sh",
+	"e2e:dockerfile-empty-machine-id": "ci/host-identity-e2e.sh",
+	"e2e:docker-env":                  "ci/host-identity-e2e.sh",
+	"e2e:dsyver-opts":                 "ci/host-identity-e2e.sh",
+	"e2e:dbus-uuidgen":                "ci/host-identity-e2e.sh",
+	"e2e:host-id-flag":                "ci/host-identity-e2e.sh",
+	"e2e:host-id-env":                 "ci/host-identity-e2e.sh",
+	"e2e:labels":                      "ci/host-identity-e2e.sh",
+	"e2e:exclude-host":                "ci/host-identity-e2e.sh",
+	"e2e:serve-include-host":          "ci/host-identity-e2e.sh",
+	"e2e:older-release":               "ci/host-identity-e2e.sh",
+	"e2e:debug-sources":               "ci/host-identity-e2e.sh",
+	// docs/gossfile.md
+	"gossfile-hostname": "internal/syver.TestDocHostnameExamples",
 }
 
 // TestDocExamplesAreOwned (T-DOC0): every example marker in README.md and

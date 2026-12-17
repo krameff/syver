@@ -160,6 +160,8 @@ None of the following are required. Leave them out and nothing changes.
 | [`skip-reason`](gossfile.md#skipping-tests) | Says why a `skip: true` resource was skipped, shown on each of its skipped results |
 | [`service.masked`](gossfile.md#service) | Tells a masked systemd unit apart from a disabled one, which `enabled: false` cannot do |
 | [`glob`](gossfile.md#glob) template function | Ranges over the files matching a pattern, as requested in [goss-org/goss#1141](https://github.com/goss-org/goss/issues/1141) |
+| [`hostname`](gossfile.md#hostname) template function | The host's validated name, for checks that differ from host to host only by name |
+| [Host identity](host-identity.md) | `json`, `structured` and `junit` output say which host and run they came from, with `--host-id` and `--label` to set an id and labels |
 | JUnit [`<properties>`](cli.md#validate) | A resource's `meta:` is carried on each of its JUnit test cases |
 | [`serve` over HTTPS](cli.md#serve) | `--tls-cert` and `--tls-key` serve the health endpoint and `/metrics` over HTTPS, following the proposal in [goss-org/goss#1160](https://github.com/goss-org/goss/pull/1160) |
 | [FIPS 140-3](fips.md) | `syver --version` reports whether the binary was built with a frozen Go Cryptographic Module and whether it is running in FIPS 140-3 mode, and releases publish `-fips` binaries built with a validated module; goss has neither |
@@ -289,6 +291,7 @@ IPv4. A socket on
 | `add pkg-baseline` | n/a | Records every installed package on a Linux host; Syver 0.20.0 or later |
 | `serve --tls-cert`, `--tls-key` | n/a | Serve over HTTPS; Syver 0.21.0 or later |
 | `--package brew` | n/a | Homebrew on macOS; Syver 0.24.0 or later. A usage error on any other OS |
+| `validate`, `serve` `--host-id`, `--label` | n/a | Set the id and labels in the [host block](host-identity.md); Syver 0.24.0 or later |
 | Usage errors (unknown flag or command, bad value) | Exit 1, or 3 for an unknown command; full help on stdout | Exit 2; the error and a pointer to `--help` on stderr, nothing on stdout; Syver 0.23.0 or later |
 | `validate --retry-timeout` with a machine-readable format | Every attempt's result on stdout, with retry lines between them | Only the last attempt's result on stdout, one line per earlier attempt on stderr; Syver 0.23.0 or later |
 | `validate` error under `json`, `structured`, `junit`, `tap`, `prometheus` or `silent` | `Error: ...` on stdout | On stderr, stdout holds only the result; Syver 0.23.0 or later |
@@ -302,7 +305,8 @@ IPv4. A socket on
 Every variable goss had is paired. `SYVER_*` takes priority when set to a non-empty
 value; otherwise `GOSS_*` applies. An exported-but-empty `SYVER_*` is treated as
 unset and never shadows a real `GOSS_*`. Variables new in Syver, such as
-`SYVER_TLS_CERT` and `SYVER_TLS_KEY`, have a `SYVER_*` name only.
+`SYVER_TLS_CERT`, `SYVER_TLS_KEY`, `SYVER_HOST_ID` and `SYVER_LABELS`, have a
+`SYVER_*` name only.
 
 | Item | goss | Syver |
 | --- | --- | --- |
@@ -339,6 +343,7 @@ unset and never shadows a real `GOSS_*`. Variables new in Syver, such as
 | JUnit | n/a | `<skipped>` carries the reason as `message`; a resource's `meta:` becomes `<properties>` on each test case |
 | JSON, structured | n/a | A `skip-reason` field on skipped results |
 | Nagios, Prometheus | n/a | Unchanged |
+| Host and run blocks | none | `validate`'s `json` and `structured` output gain top-level `host` and `run` objects, and `junit` gains `syver.host.*` and `syver.run.*` suite properties and a `hostname` attribute; `-o exclude_host` leaves the host out. `serve` writes them only with `-o include_host`. Existing keys are unchanged; Syver 0.24.0 or later. See [Host identity](host-identity.md) |
 
 ---
 

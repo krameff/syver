@@ -536,6 +536,19 @@ directory can hold it for about 105 seconds.
     is accepted without a warning, because a request's `Accept` header can select
     a different format that uses it.
 
+    `serve` writes no `host` or `run` block unless it is given `-o include_host`.
+    With it, `json`, `structured` and `junit` responses carry both, and
+    `-o exclude_host` as well leaves only the `run` block. The response then
+    also tells anyone who can reach the endpoint the host name, the host's id,
+    the labels, the Syver version and the spec's path; see
+    [Host identity and `serve`](host-identity.md#host-identity-and-serve).
+
+`--host-id <id>`, `--label <key=value>`
+:   As for [validate](#validate), for the `host` block `-o include_host` writes.
+    An invalid value is refused even without `-o include_host`, but a valid one
+    has no effect without it.
+    Environment variables: `SYVER_HOST_ID` and `SYVER_LABELS` (no `GOSS_*` names).
+
 `--listen-addr [ip]:port`, `-l [ip]:port`
 :   Address to listen on (default: `:8080`)
 
@@ -644,13 +657,15 @@ stdout is a terminal.
       JSON cannot hold, an infinity or not-a-number (`.inf`, `.nan`), is written as the
       string `"+Inf"`, `"-Inf"` or `"NaN"`, and a map key that is not text (`1`, `true`) as
       its text form (`"1"`, `"true"`). A result that still cannot be written appears as a
-      failed entry naming the check and the reason
+      failed entry naming the check and the reason. Also carries a `host` and a `run`
+      block; see [Host identity](host-identity.md)
     - `structured` - Like `json`, but each result also carries a human-readable
       `summary-line` and `summary-line-compact`, and the document gains a
       `summary` object (`test-count`, `failed-count`, `total-duration`) plus a
       top-level `summary-line`. Useful when the same output has to be both
       machine-parsed and read by a person. Supports the `pretty` and `sort`
-      format options
+      format options. Also carries a `host` and a `run` block; see
+      [Host identity](host-identity.md)
     - `junit` - JUnit XML. A test whose resource has a `meta:` block carries it as a
       `<properties>` element inside its `<testcase>`, one `<property>` per value, in sorted
       key order. Nested maps flatten to dotted names (`owner.team`) and lists to indexed
@@ -664,7 +679,9 @@ stdout is a terminal.
       parsers that validate strictly against the Ant JUnit schema, which allows
       `<properties>` only under `<testsuite>`, reject them, and some CI systems (GitLab
       among them) accept the file but ignore the properties. `json` and `structured`
-      carry `meta:` unflattened
+      carry `meta:` unflattened. The host and run blocks are written as `syver.host.*` and
+      `syver.run.*` properties of the `<testsuite>`, before the first test case, and the
+      host name as its `hostname` attribute; see [Host identity](host-identity.md)
     - `nagios` - Nagios/Sensu compatible output /w exit code 2 for failures, and 3
       (UNKNOWN) when the spec cannot be read or another error stops the run
     - `rspecish` **(default)** - Similar to rspec output
@@ -687,6 +704,10 @@ stdout is a terminal.
       `rspecish` and `tap` output, and to the `summary-line` and `summary-line-compact` strings
       of `json` and `structured` output. Those two formats still carry the raw value in each
       result's `matcher-result.untransformed-value` field
+    - `exclude_host` - Leaves the `host` block out; the `run` block is still written. Applies to
+      `json`, `structured` and `junit` output. See [Host identity](host-identity.md#leaving-the-host-block-out)
+    - `include_host` - Applies to [`serve`](#serve) only, which writes no host or run block without
+      it. `validate` writes them by default, so here it changes nothing and logs a `WARN` line
 
     An option name that no format knows logs a warning naming the option and listing
     the valid ones; the run continues. Each option is reported once per run, however
@@ -696,6 +717,20 @@ stdout is a terminal.
 
 The [global `--log-level`](#global-options) can also be given after `validate`,
 as in `syver validate -L DEBUG`.
+
+`--host-id <id>`
+:   The id written in the `host` block of `json`, `structured` and `junit` output,
+    instead of the one worked out from the machine: 1 to 253 characters from
+    `A-Z a-z 0-9 . _ : @ / -`. An invalid value is a usage error (exit 2).
+    Environment variable: `SYVER_HOST_ID` (no `GOSS_*` name). See
+    [Setting the id](host-identity.md#setting-the-id).
+
+`--label <key=value>`
+:   A label for the `host` block of `json`, `structured` and `junit` output. Give it
+    once per label, or separate labels with commas, so a value cannot contain a comma.
+    An invalid label is a usage error (exit 2). Environment variable: `SYVER_LABELS`,
+    which `--label` replaces as a whole (no `GOSS_*` name). See
+    [Labels](host-identity.md#labels).
 
 `--max-concurrent <num>`
 :   Max number of tests to run concurrently, at least 1. A lower value is
@@ -831,6 +866,8 @@ command line flag beats both variables. Variables added since the rename have a
 | `validate` | `--retry-timeout`, `-r` | `SYVER_RETRY_TIMEOUT` | `GOSS_RETRY_TIMEOUT` | `0s` (no retry) |
 | `validate` | `--max-concurrent` | `SYVER_MAX_CONCURRENT` | `GOSS_MAX_CONCURRENT` | `50` |
 | `validate` | `--discover` | `SYVER_DISCOVER` | `GOSS_DISCOVER` | unset |
+| `validate` | `--host-id` | `SYVER_HOST_ID` | none | worked out from the machine, see [Host identity](host-identity.md) |
+| `validate` | `--label` | `SYVER_LABELS` | none | unset |
 | `serve` | `--format`, `-f` | `SYVER_FMT` | `GOSS_FMT` | `rspecish` |
 | `serve` | `--format-options`, `-o` | `SYVER_FMT_OPTIONS` | `GOSS_FMT_OPTIONS` | unset |
 | `serve` | `--cache`, `-c` | `SYVER_CACHE` | `GOSS_CACHE` | `5s` |
@@ -841,6 +878,8 @@ command line flag beats both variables. Variables added since the rename have a
 | `serve` | `--tls-key` | `SYVER_TLS_KEY` | none | unset |
 | `serve` | `--max-concurrent` | `SYVER_MAX_CONCURRENT` | `GOSS_MAX_CONCURRENT` | `50` |
 | `serve` | `--discover` | `SYVER_DISCOVER` | `GOSS_DISCOVER` | unset |
+| `serve` | `--host-id` | `SYVER_HOST_ID` | none | worked out from the machine, see [Host identity](host-identity.md) |
+| `serve` | `--label` | `SYVER_LABELS` | none | unset |
 | `render` | `--debug`, `-d` | none | none | `false` |
 | `render` | `--discover` | `SYVER_DISCOVER` | `GOSS_DISCOVER` | unset |
 | `render` | `--no-discover` | none | none | `false` |
