@@ -317,6 +317,12 @@ for a shell variable that is not exported, and OpenSSL then reports
 gpg in FIPS mode verifies the `.rsa.sig` files. It rejects the Ed25519 key
 that made the `.sig` files.
 
+The `.mldsa.sig` check also works in FIPS mode: on AlmaLinux 10.1 with
+OpenSSL 3.5.10, whose FIPS provider includes ML-DSA-87, the
+`openssl pkeyutl -verify` command in
+[ML-DSA signature](#ml-dsa-signature-mldsasig) verifies a good signature and
+reports `Signature Verification Failure` for a changed file.
+
 ### Releases up to 0.23.0 (`.sig`)
 
 Releases 0.7.0 to 0.23.0 also carry a `.sig`, signed with the project's
