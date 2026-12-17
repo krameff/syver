@@ -30,6 +30,12 @@ func (r Documentation) Output(w io.Writer, results <-chan []resource.TestResult,
 	var failedOrSkipped [][]resource.TestResult
 	var skipped, failed int
 	for resultGroup := range results {
+		// A resource that checks nothing (no attributes, or only empty lists)
+		// is an empty group: no first result to take a header from, and
+		// nothing to print.
+		if len(resultGroup) == 0 {
+			continue
+		}
 		failedOrSkippedGroup := []resource.TestResult{}
 		first := resultGroup[0]
 		header := header(first)

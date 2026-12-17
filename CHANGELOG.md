@@ -82,6 +82,17 @@
     responses are unchanged unless you start it with `-o include_host`
   - Templates gain a `hostname` function. See Host identity in the
     documentation
+- A resource that checks nothing no longer crashes `documentation` output
+  or `-o sort`
+  - A resource whose only attributes are empty lists, such as
+    `runlevels: []`, or that sets no attributes at all, made
+    `syver validate -f documentation` crash with a Go panic and exit 2. With
+    `-o sort` it crashed every format that accepts the option, once the spec
+    held other resources too, and `syver serve` dropped the connection
+    instead of answering in those formats. Such a resource now adds nothing
+    to the output and the count in every format, as `rspecish` already did:
+    the run reports the other checks and exits 0 when they pass, and each
+    empty list is still warned about once
 
 ## 0.23.0 based on krameff/goss v0.6.0 - fixes
 
