@@ -407,6 +407,11 @@ func getResults(tr <-chan []resource.TestResult, doSort bool) <-chan []resource.
 	}
 	str := make([][]resource.TestResult, 0)
 	for i := range tr {
+		// The comparator reads each group's first result. An empty group has
+		// none and renders nothing, so it is dropped rather than sorted.
+		if len(i) == 0 {
+			continue
+		}
 		str = append(str, i)
 	}
 

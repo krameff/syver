@@ -470,11 +470,38 @@ func runValidation(ctx context.Context, sys *system.System, syverConfig SyverCon
 	resources := syverConfig.Resources()
 	applyDisabledTypes(resources, skipList)
 
+	var out <-chan []resource.TestResult
 	if hasDependencies(resources) {
-		return validateWithDependencies(ctx, sys, resources, maxConcurrent)
+		var err error
+		if out, err = validateWithDependencies(ctx, sys, resources, maxConcurrent); err != nil {
+			return nil, err
+		}
+	} else {
+		out = validateParallel(ctx, sys, resources, maxConcurrent)
 	}
+	return dropEmptyGroups(out), nil
+}
 
-	return validateParallel(ctx, sys, resources, maxConcurrent), nil
+// dropEmptyGroups passes every result group through except an empty one.
+//
+// A resource that checks nothing returns no results: one that sets no
+// attribute, or whose only attributes are empty lists (isSetWarnEmpty warns and
+// skips each). Its group carries no result and so no verdict, and a consumer
+// that reads a group's first result, as the documentation format and the sort
+// option did, panicked on it. Dropping it here, the one place validate, serve
+// and ValidateResults all read from, means no consumer has to know the case
+// exists. The outputs tolerate it as well, for callers that feed them directly.
+func dropEmptyGroups(in <-chan []resource.TestResult) <-chan []resource.TestResult {
+	out := make(chan []resource.TestResult)
+	go func() {
+		defer close(out)
+		for group := range in {
+			if len(group) > 0 {
+				out <- group
+			}
+		}
+	}()
+	return out
 }
 
 func validateParallel(ctx context.Context, sys *system.System, resources []resource.Resource, maxConcurrent int) <-chan []resource.TestResult {
