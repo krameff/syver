@@ -132,3 +132,120 @@ func TestGoreleaserChecksumCoversPublishedFiles(t *testing.T) {
 		}
 	}
 }
+
+// goreleaserSign is one entry of .goreleaser.yaml's signs:.
+type goreleaserSign struct {
+	ID        string   `yaml:"id"`
+	Cmd       string   `yaml:"cmd"`
+	Signature string   `yaml:"signature"`
+	Args      []string `yaml:"args"`
+	Artifacts string   `yaml:"artifacts"`
+	Stdin     string   `yaml:"stdin"`
+}
+
+// TestGoreleaserSigns (T8): the checksum file and the SBOMs are each signed
+// exactly twice: once by gpg into `${artifact}.rsa.sig`, and once by
+// mldsasign into `${artifact}.mldsa.sig`, with the ML-DSA key on stdin. No
+// entry writes the `.sig` the Ed25519 key wrote up to 0.23.0, or reads that
+// key's fingerprint or passphrase, and the release no longer attaches
+// krameff-syver-key.asc.
+//
+// REVERT-PROOF: restoring the gpg entry (`${artifact}.sig`) fails; dropping
+// mldsa-sbom fails; `cmd: go` on mldsa fails; adding
+// ./krameff-syver-key.asc back to published_extra_files fails.
+func TestGoreleaserSigns(t *testing.T) {
+	var cfg struct {
+		Signs []goreleaserSign `yaml:"signs"`
+	}
+	if err := yaml.Unmarshal([]byte(readText(t, ".goreleaser.yaml")), &cfg); err != nil {
+		t.Fatalf(".goreleaser.yaml: %v", err)
+	}
+	ids := map[string]bool{}
+	for _, s := range cfg.Signs {
+		if ids[s.ID] {
+			t.Errorf("signs: id %q is used twice", s.ID)
+		}
+		ids[s.ID] = true
+		if s.Signature == "${artifact}.sig" {
+			t.Errorf("signs %s writes ${artifact}.sig; releases from 0.24.0 have no .sig", s.ID)
+		}
+		all := strings.Join(append([]string{s.Cmd, s.Signature, s.Stdin}, s.Args...), "\n")
+		for _, v := range []string{"GPG_FINGERPRINT", "GPG_PASSPHRASE"} {
+			if regexp.MustCompile(`\.Env\.` + v + `\b`).MatchString(all) {
+				t.Errorf("signs %s reads %s, the Ed25519 key's", s.ID, v)
+			}
+		}
+	}
+	for _, artifacts := range []string{"checksum", "sbom"} {
+		var rsa, ml []goreleaserSign
+		for _, s := range cfg.Signs {
+			if s.Artifacts != artifacts {
+				continue
+			}
+			switch s.Signature {
+			case "${artifact}.rsa.sig":
+				rsa = append(rsa, s)
+			case "${artifact}.mldsa.sig":
+				ml = append(ml, s)
+			}
+		}
+		if len(rsa) != 1 || rsa[0].Cmd != "gpg" {
+			t.Errorf("artifacts %s: want exactly one entry writing ${artifact}.rsa.sig with cmd gpg, found %+v", artifacts, rsa)
+		}
+		if len(ml) != 1 {
+			t.Errorf("artifacts %s: want exactly one entry writing ${artifact}.mldsa.sig, found %d", artifacts, len(ml))
+			continue
+		}
+		s := ml[0]
+		if s.Cmd != "mldsasign" {
+			t.Errorf("signs %s: cmd is %q, want mldsasign", s.ID, s.Cmd)
+		}
+		if want := []string{"sign", "-o", "${signature}", "${artifact}"}; !slices.Equal(s.Args, want) {
+			t.Errorf("signs %s: args are %q, want %q", s.ID, s.Args, want)
+		}
+		if want := "{{ .Env.MLDSA_PRIVATE_KEY }}"; s.Stdin != want {
+			t.Errorf("signs %s: stdin is %q, want %q", s.ID, s.Stdin, want)
+		}
+	}
+
+	pub := readGoreleaserConfig(t)
+	if slices.Contains(expandGlobs(t, slices.Concat(pub.Checksum.ExtraFiles, pub.Release.ExtraFiles)), "krameff-syver-key.asc") {
+		t.Error("an extra_files glob matches krameff-syver-key.asc; releases from 0.24.0 do not attach it")
+	}
+}
+
+// readText reads a file from the repository root, with "\r\n" read as "\n".
+func readText(t *testing.T, path string) string {
+	t.Helper()
+	b, err := os.ReadFile(filepath.FromSlash(path))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return strings.ReplaceAll(string(b), "\r\n", "\n")
+}
+
+func readGoreleaserConfig(t *testing.T) goreleaserConfig {
+	t.Helper()
+	var cfg goreleaserConfig
+	if err := yaml.Unmarshal([]byte(readText(t, ".goreleaser.yaml")), &cfg); err != nil {
+		t.Fatalf(".goreleaser.yaml: %v", err)
+	}
+	return cfg
+}
+
+// expandGlobs returns the files the extra_files globs match, as
+// slash-separated paths from the repository root.
+func expandGlobs(t *testing.T, files []goreleaserExtraFile) []string {
+	t.Helper()
+	var matched []string
+	for _, f := range files {
+		m, err := filepath.Glob(filepath.FromSlash(f.Glob))
+		if err != nil {
+			t.Fatalf("glob %s: %v", f.Glob, err)
+		}
+		for _, p := range m {
+			matched = append(matched, filepath.ToSlash(filepath.Clean(p)))
+		}
+	}
+	return matched
+}

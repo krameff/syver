@@ -93,6 +93,17 @@
     to the output and the count in every format, as `rspecish` already did:
     the run reports the other checks and exits 0 when they pass, and each
     empty list is still warned about once
+- release signing
+  - Releases are no longer signed with the Ed25519 key: there are no `.sig`
+    files. Verify the `.rsa.sig` file with `krameff-syver-key-rsa.asc`, as
+    `install.sh` does. `krameff-syver-key.asc` stays in the repository for
+    checking 0.23.0 and earlier, but is no longer attached to releases: a
+    script that downloads it from a release gets a 404
+  - The checksum file and the SBOMs also carry a post-quantum signature,
+    ML-DSA-87 (FIPS 204), in `.mldsa.sig` files. Check it with OpenSSL 3.5
+    or later and `krameff-syver-key-mldsa.pem`; gpg cannot. The checksum
+    file lists the key, so the RSA signature vouches for it
+  - Nothing in the released binaries, packages or images changes
 
 ## 0.23.0 based on krameff/goss v0.6.0 - fixes
 

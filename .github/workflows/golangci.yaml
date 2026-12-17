@@ -104,6 +104,11 @@ jobs:
           SYVER_REQUIRE_GPG_TESTS: "1"
         run: make test
 
+      # Signs with the ML-DSA signer from this tree, using throwaway keys,
+      # and checks the result with the runner's OpenSSL the way users do.
+      - name: ML-DSA signatures verify with OpenSSL
+        run: ./ci/mldsa-interop.sh
+
       - name: Discovery E2E
         run: make test-discovery-e2e
 

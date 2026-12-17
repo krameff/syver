@@ -40,6 +40,15 @@ var docExampleOwners = map[string]string{
 	"e2e:fips-sha256sum-errors":  "ci/fips-e2e.sh",
 	// docs/installation.md
 	"e2e:fips-goreleaser-build": "ci/fips-e2e.sh",
+	"e2e:sig-rsa":               "ci/mldsa-interop.sh",
+	"e2e:sig-ed25519":           "ci/mldsa-interop.sh",
+	"e2e:sig-errors":            "ci/mldsa-interop.sh",
+	"e2e:mldsa-verify":          "ci/mldsa-interop.sh",
+	"e2e:mldsa-fingerprint":     "ci/mldsa-interop.sh",
+	"e2e:mldsa-openssl-check":   "ci/mldsa-interop.sh",
+	"e2e:mldsa-openssl30":       "ci/mldsa-interop.sh",
+	"e2e:mldsa-container":       "ci/mldsa-interop.sh",
+	"e2e:mldsa-errors":          "ci/mldsa-interop.sh",
 	// docs/cli.md
 	"e2e:fips-version-plain": "ci/fips-e2e.sh",
 	"e2e:fips-version-fips":  "ci/fips-e2e.sh",
@@ -61,6 +70,7 @@ var docExampleOwners = map[string]string{
 	// README.md
 	"e2e:fips-readme-version":    "ci/fips-e2e.sh",
 	"e2e:fips-readme-host-check": "ci/fips-e2e.sh",
+	"e2e:sig-readme-rsa":         "ci/mldsa-interop.sh",
 	// docs/host-identity.md
 	"spec-one-check":                  "outputs.TestDocHostIdentityExamples",
 	"json-full":                       "outputs.TestDocHostIdentityExamples",

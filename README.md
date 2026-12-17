@@ -174,17 +174,20 @@ arm64) and Windows (amd64).
 Each release is signed, and ships with a signed SBOM (software bill of materials), so you can confirm what you are
 running and who released it.
 
+<!-- example: e2e:sig-readme-rsa -->
 ```bash
-SYVER_VER=v0.22.0   # the release you downloaded
+SYVER_VER=v0.23.0   # the release you downloaded
 curl -fsSL https://raw.githubusercontent.com/krameff/syver/main/krameff-syver-key-rsa.asc | gpg --import
 # download syver_<version>_SHA256SUMS and its .rsa.sig from the release page, then:
 gpg --verify syver_${SYVER_VER#v}_SHA256SUMS.rsa.sig syver_${SYVER_VER#v}_SHA256SUMS
 sha256sum --ignore-missing -c syver_${SYVER_VER#v}_SHA256SUMS
 ```
 
-The RSA key works on every release from 0.20.0, including on hosts where gpg runs in FIPS mode. Releases up to 0.23.0
-also carry a `.sig` file signed with the Ed25519 key `krameff-syver-key.asc`; later releases do not. Key fingerprints
-are in [RELEASES.md](RELEASES.md).
+The RSA key works on every release from 0.20.0, including on hosts where gpg runs in FIPS mode. From 0.24.0 each
+release also carries a post-quantum ML-DSA signature (`.mldsa.sig`) that OpenSSL 3.5 or later checks with
+`krameff-syver-key-mldsa.pem`; see [installation](docs/installation.md#ml-dsa-signature-mldsasig). Releases up to
+0.23.0 also carry a `.sig` file signed with `krameff-syver-key.asc`. Key fingerprints are in
+[RELEASES.md](RELEASES.md).
 
 ## FIPS 140-3
 
