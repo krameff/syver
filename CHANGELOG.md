@@ -104,6 +104,9 @@
     or later and `krameff-syver-key-mldsa.pem`; gpg cannot. The checksum
     file lists the key, so the RSA signature vouches for it
   - Nothing in the released binaries, packages or images changes
+- dependencies
+  - The container image carries Alpine's fix for CVE-2026-38753 in busybox
+    and its `ssl_client` (1.38.0-r10). The 0.23.0 image has 1.38.0-r9
 
 ## 0.23.0 based on krameff/goss v0.6.0 - fixes
 
