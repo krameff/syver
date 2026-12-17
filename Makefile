@@ -17,7 +17,8 @@ DOCS_DEPS := $(VENV)/.docs.dependencies
 	rockylinux9 almalinux10 jammy alpine3 arch \
 	dgoss-sha256 dcgoss-sha256 kgoss-sha256 dsyver-sha256 dcsyver-sha256 \
 	ksyver-sha256 sbxsyver-sha256 lint-yaml lint-markdown test-discovery-e2e \
-	test-depends-on-e2e test-dcsyver-e2e test-security check pre-commit pre-push \
+	test-depends-on-e2e test-dcsyver-e2e test-host-identity-e2e test-security \
+	check pre-commit pre-push \
 	docs/setup docs/serve docs fuzz
 
 all: test-short-all test-int-all dgoss-sha256 dcgoss-sha256 kgoss-sha256 dsyver-sha256 dcsyver-sha256 ksyver-sha256 sbxsyver-sha256
@@ -227,6 +228,16 @@ test-depends-on-e2e:
 test-dcsyver-e2e:
 	$(info INFO: Starting $@)
 	./ci/dcsyver-e2e.sh
+
+.PHONY: test-host-identity-e2e
+# Runs every `<!-- example: e2e:NAME -->` block of the host identity docs against
+# a binary built from this tree. Not in `check`: it needs Docker (it prints a
+# SKIP line and exits 0 without, which is not a pass) and network for a package
+# install and the 0.23.0 release download; host-gate.sh runs it and requires its
+# ok line.
+test-host-identity-e2e:
+	$(info INFO: Starting $@)
+	./ci/host-identity-e2e.sh
 
 .PHONY: test-fips-e2e
 # Runs every `<!-- example: e2e:fips-* -->` block in the docs against an
