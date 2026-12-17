@@ -7,6 +7,7 @@ import (
 	"io"
 	"reflect"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -45,6 +46,13 @@ var (
 	foPretty     = "pretty"
 	foExcludeRaw = "exclude_raw"
 	foSort       = "sort"
+	// foExcludeHost leaves the host block out of json, structured and
+	// junit. foIncludeHost asks serve to write the host and run blocks, which
+	// it leaves out by default; validate writes them anyway. The formatters
+	// only read exclude_host: whether the blocks are there at all is the
+	// caller's choice, made by setting OutputConfig.Host and Run.
+	foExcludeHost = "exclude_host"
+	foIncludeHost = "include_host"
 
 	// excludeRawFormats are the formats that honour exclude_raw. The option is
 	// applied inside humanizeResult, which these formats share for their
@@ -241,6 +249,13 @@ func ValidOptionsFor(format string) []string {
 	}
 	sort.Strings(names)
 	return names
+}
+
+// WritesHostBlock reports whether format writes the host and run blocks when
+// the caller sets them: json, structured and junit, the formats that accept
+// exclude_host.
+func WritesHostBlock(format string) bool {
+	return slices.Contains(ValidOptionsFor(format), foExcludeHost)
 }
 
 // NormalizeFormatOptions trims surrounding whitespace from each option and

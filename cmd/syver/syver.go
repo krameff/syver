@@ -88,6 +88,13 @@ func newRuntimeConfigFromCLI(c *cli.Command) *util.Config {
 		DiscoverSpec:      c.String("discover"),
 		NoDiscover:        c.Bool("no-discover"),
 
+		// Only validate and serve define these two; elsewhere they read as
+		// unset.
+		HostID: c.String("host-id"),
+		Labels: c.StringSlice("label"),
+		// What `syver --version` prints, for the run block.
+		AppVersion: appVersion(),
+
 		// Only `syver serve` defines these two; elsewhere they read as unset.
 		ServeCertFile: c.String("tls-cert"),
 		ServeKeyFile:  c.String("tls-key"),
@@ -121,6 +128,30 @@ func notEmptyTLSFlag(name string) func(string) error {
 			return fmt.Errorf("--%s was given an empty value; name a file, or leave both --tls-cert and --tls-key unset to serve plain HTTP", name)
 		}
 		return nil
+	}
+}
+
+// hostIDFlag is --host-id, on validate and serve. SYVER_* only: there is no
+// GOSS_HOST_ID, as goss has no host block. A bad value, from the flag or the
+// variable, is a usage error.
+func hostIDFlag() *cli.StringFlag {
+	return &cli.StringFlag{
+		Name:      "host-id",
+		Usage:     "Host id for the host block of json, structured and junit output, instead of the discovered one: 1 to 253 characters from A-Z a-z 0-9 . _ : @ / -",
+		Sources:   nonEmptyEnvVars("SYVER_HOST_ID"),
+		Validator: syver.ValidateHostID,
+	}
+}
+
+// labelFlag is --label, on validate and serve. SYVER_* only, as hostIDFlag.
+// Values are split on commas, from the flag and from SYVER_LABELS alike, so a
+// label value cannot hold one.
+func labelFlag() *cli.StringSliceFlag {
+	return &cli.StringSliceFlag{
+		Name:      "label",
+		Usage:     "Label key=value for the host block of json, structured and junit output; repeat it, or separate labels with commas",
+		Sources:   nonEmptyEnvVars("SYVER_LABELS"),
+		Validator: syver.ValidateLabels,
 	}
 }
 
@@ -374,6 +405,8 @@ func newApp() *cli.Command {
 						Usage:   "Syverfile with discovery: tests to run before the main -g gossfile",
 						Sources: nonEmptyEnvVars("SYVER_DISCOVER", "GOSS_DISCOVER"),
 					},
+					hostIDFlag(),
+					labelFlag(),
 				},
 				Action: validateAction,
 			},
@@ -450,6 +483,8 @@ func newApp() *cli.Command {
 						Usage:   "Syverfile with discovery: tests to run before the main -g gossfile",
 						Sources: nonEmptyEnvVars("SYVER_DISCOVER", "GOSS_DISCOVER"),
 					},
+					hostIDFlag(),
+					labelFlag(),
 				},
 				// No interrupt check: a signal is how a supervisor stops a
 				// server, and the graceful shutdown exits 0.

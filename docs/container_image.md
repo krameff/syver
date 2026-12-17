@@ -61,6 +61,21 @@ COPY syver/ /syver/
 CMD syver -g /syver/syver.yaml validate -r 5m && exec real_comand..
 ```
 
+## Host identity in containers
+
+`json`, `structured` and `junit` output carry a `host` block naming the host
+the results came from (see [Host identity](host-identity.md)). In a container
+that id is usually the container's host name, which Docker makes up anew for
+every `docker run`, so each run looks like a new host. The firmware's system
+UUID is never read in a container, and an image that has a machine-id baked in
+gives every container made from it the same id. Set the id you want with
+`SYVER_HOST_ID`, as in
+`docker run --rm -i -e SYVER_HOST_ID=web-01 ghcr.io/krameff/syver:latest syver -g - validate -f json < syver.yaml`.
+The output then has `"id": "web-01"` and `"id-source": "override"`.
+[Clones, images and containers](host-identity.md#clones-images-and-containers)
+covers images with a machine-id and the `dsyver`, `dcsyver` and `ksyver`
+wrappers.
+
 ## FIPS 140-3
 
 The image carries the ordinary binary, not a `-fips` one, and there is no FIPS

@@ -43,7 +43,9 @@ func TestOutputFormatOptions(t *testing.T) {
 	assert.Contains(t, list, foVerbose)
 	assert.Contains(t, list, foSort)
 	assert.Contains(t, list, foExcludeRaw)
-	assert.Len(t, list, 5)
+	assert.Contains(t, list, foExcludeHost)
+	assert.Contains(t, list, foIncludeHost)
+	assert.Len(t, list, 7)
 }
 
 func TestOptionsRegistration(t *testing.T) {

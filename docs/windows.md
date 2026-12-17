@@ -347,6 +347,39 @@ The `user:` and `group:` fixtures each assert that a deliberately absent account
 reports `exists: false` without erroring. Those two cases exist because that
 exact behaviour regressed once.
 
+## Host identity on Windows
+
+`json`, `structured` and `junit` output carry a `host` block naming the host
+the results came from; [Host identity](host-identity.md) explains it. On
+Windows:
+
+* **The id comes from `MachineGuid`**, under
+  `HKLM\SOFTWARE\Microsoft\Cryptography`, written as a keyed hash so the
+  GUID itself never appears in the output (`id-source: machine-guid`). When
+  there is none, the SMBIOS system UUID is used (`dmi-uuid`), then the host
+  name.
+* **Standard users get the same answer as administrators.** `MachineGuid`, the
+  SMBIOS table and the network adapter details Syver reads are all readable
+  without elevation, so the id and the fingerprint are the same either way.
+  Measured on Windows Server 2025 for an administrator and a standard user.
+* **The host name is the DNS host name**, which can differ from
+  `%COMPUTERNAME%`, the NetBIOS name. It is the value of `hostname` in the
+  output and of the `{{ hostname }}` template function.
+* **Network adapters** count when Windows reports them as hardware interfaces:
+  wired adapters always, Wi-Fi adapters only with the address their maker
+  assigned, so a randomised Wi-Fi address does not change the fingerprint.
+* **Imaged machines.** Machines deployed from one image report the same id if
+  they share the image's `MachineGuid`. Set an id of your own on each machine,
+  for example `$env:SYVER_HOST_ID = "web-01"` in PowerShell or
+  `--host-id web-01`, or give each machine its own `MachineGuid` when you
+  deploy it. The fingerprints still differ when the machines' network adapters
+  or host names do.
+* **Windows containers.** Syver looks for the `ContainerType` value Windows
+  sets inside a container, under `HKLM\SYSTEM\CurrentControlSet\Control`,
+  and reports `container: true` when it is there. The SMBIOS system UUID is
+  then not read. Containers made from one image may
+  share a `MachineGuid`, so set `SYVER_HOST_ID` for each.
+
 ## If you run `syver serve` on Windows
 
 The `registry:` and `user:`/`group:` improvements above mean a failing check now

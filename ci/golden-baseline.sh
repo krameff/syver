@@ -124,8 +124,23 @@ git rev-parse HEAD > "$OUT/HEAD.txt" 2>/dev/null || echo "unknown" > "$OUT/HEAD.
 # unmodified tree still failed until these were added. Keep this list exhaustive;
 # a sanitizer that under-matches produces false failures and destroys trust in
 # the gate, which is worse than having no gate.
+#
+# The host and run blocks (json, structured, junit) carry values that differ
+# per host and per build: the masks below are anchored to those blocks, so no
+# result's meta value (such as a "refs" list of {"id": ...}) is masked. id-source,
+# fingerprint-signals, os, arch, container and labels stay visible, since a
+# regression would change them. The tree path comes first, before <DUR> could
+# mangle a directory name such as feat036s, so the run block's absolute spec path
+# reads <REPO>/... from any checkout.
 sanitize() {
   sed -E \
+    -e "s#${REPO_ROOT}#<REPO>#g" \
+    -e 's/"host":\{"id":"[^"]*"/"host":{"id":"<HOST-ID>"/g' \
+    -e 's/"fingerprint":"[0-9a-f]{64}"/"fingerprint":"<FP>"/g' \
+    -e 's/("fingerprint-signals":\[[^]]*\],"hostname":)"[^"]*"/\1"<HOSTNAME>"/g' \
+    -e 's/"run":\{"syver-version":"[^"]*"/"run":{"syver-version":"<VER>"/g' \
+    -e 's/(<property name="syver\.(host\.(id|fingerprint|hostname)|run\.syver-version)" value=)"[^"]*"/\1"<MASKED>"/g' \
+    -e 's/(<testsuite [^>]*) hostname="[^"]*"/\1 hostname="<HOSTNAME>"/g' \
     -e 's/[0-9]+(\.[0-9]+)?(ms|µs|us|ns|s)\b/<DUR>/g' \
     -e 's/"(start-time|end-time)":"[^"]*"/"\1":"<TS>"/g' \
     -e 's/"(duration|total-duration)":[0-9]+/"\1":<DUR>/g' \

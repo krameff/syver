@@ -2175,6 +2175,18 @@ Available functions:
     `getEnv "var" ["default"]`
     :   A more forgiving env var lookup. If key is missing either "" or default (if provided) is returned.
 
+    `hostname`
+    :   The host's name as the operating system reports it (on Windows, the
+        DNS host name, which can differ from `%COMPUTERNAME%`); the same value
+        as `host.hostname` in json output. A name with characters other than
+        letters, digits, `.`, `_` and `-` fails the render rather than being
+        written into the spec. Quote it (`"{{ hostname }}"`): a name such as
+        `true` or `123` is otherwise read as another YAML type. Added in
+        0.24.0: an older Syver stops with `function "hostname" not defined`
+        rather than the `syver-version:` message, because templates are
+        rendered before that check. See [`hostname`](#hostname) below and
+        [Host identity](host-identity.md#using-the-host-name-in-a-spec).
+
     `readFile "fileName"`
     :   Reads file content into a string, trims whitespace. Useful when a file contains a token.
         !!! note
@@ -2362,6 +2374,29 @@ into `validate`.
 
 On Linux and macOS, `\` escapes the character after it, so `\*` matches a
 literal `*`. In a template string that is written `"\\*"`.
+
+### `hostname`
+
+`hostname` returns the host's name, so one spec can check something that
+differs from host to host only by name. This check passes on hosts whose name
+is a single label of lower-case letters, digits and hyphens followed by
+`.example.com`, such as `web-01.example.com`:
+
+<!-- example: gossfile-hostname -->
+```yaml+jinja
+matching:
+  hostname-is-fqdn:
+    content: "{{ hostname }}"
+    matches:
+      match-regexp: '^[a-z0-9-]+\.example\.com$'
+```
+
+Keep the quotes: on a host named `123`, `content: {{ hostname }}` would be the
+number 123 rather than the text. The name is checked before it is written into
+the spec: 1 to 253 characters of `A-Z a-z 0-9 . _ -`, in dot-separated parts
+of 1 to 63 characters, none starting or ending with `-`. On a host whose name
+breaks that rule the spec fails to load, naming `hostname`, and no checks run.
+`--host-id` does not change what `hostname` returns.
 
 ### Examples
 

@@ -61,6 +61,27 @@
     file, because an older Syver does not read Homebrew and would report
     every package as not installed. `syver autoadd` leaves out a Homebrew
     alias with a warning. See Homebrew (macOS) in the documentation
+- Output says which host and run it came from
+  - `syver validate` json, structured and junit output now say which host and
+    run they came from. A `host` block carries an id, the hostname, the OS and
+    architecture, whether Syver ran in a container, a fingerprint for telling
+    cloned machines apart, and any labels you set with `--label key=value` or
+    `SYVER_LABELS`; a `run` block carries the Syver version, the spec and the
+    run's start and end times. The id comes from `--host-id` or
+    `SYVER_HOST_ID` if you set one, and otherwise from the machine's own
+    identifier, never written raw
+  - `validate` writes these by default in all three formats, so every
+    consumer of them sees new output. `json` and `structured` gain top-level
+    `host` and `run` keys; existing keys are unchanged. In `junit`, the
+    `<testsuite>` element gains a `hostname` attribute and a `<properties>`
+    element (`syver.host.*` and `syver.run.*` properties) before the first
+    test case. A parser that rejects unknown keys or elements, or compares the
+    output byte for byte, needs updating. `-o exclude_host` leaves out the
+    host block, the `hostname` attribute and the `syver.host.*` properties;
+    the run block and the `syver.run.*` properties stay. `syver serve`
+    responses are unchanged unless you start it with `-o include_host`
+  - Templates gain a `hostname` function. See Host identity in the
+    documentation
 
 ## 0.23.0 based on krameff/goss v0.6.0 - fixes
 

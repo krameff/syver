@@ -355,6 +355,23 @@ make "test-int-serve-darwin-amd64"
 make "test-int-serve-windows-amd64"
 ```
 
+## Host identity
+
+How each platform works out the `host` block of `json`, `structured` and
+`junit` output. [Host identity](host-identity.md) explains the fields and how
+to set them.
+
+| | Linux | macOS | Windows |
+| :-- | :-- | :-- | :-- |
+| id sources, in order | `--host-id`; `/etc/machine-id`, then `/var/lib/dbus/machine-id`; the DMI system UUID (root only, never in a container); the host name | `--host-id`; the platform UUID (`IOPlatformUUID`); the host name | `--host-id`; `MachineGuid`; the SMBIOS system UUID (any user, never in a container); the host name |
+| Network interfaces counted | hardware-backed: wired always, wireless only with a globally administered address | `en*` with a globally administered address, except the Apple T2 chip's internal interface | hardware interfaces: wired always, Wi-Fi only with a globally administered address |
+| Container detection | `/.dockerenv`, `/run/.containerenv`, a `container` environment variable, `KUBERNETES_SERVICE_HOST`, or a container runtime's cgroup v1 path | never: a Linux container on a Mac reports as Linux | the `ContainerType` registry value |
+| Same id as root and as another user | yes when the host has a machine-id; otherwise root uses the DMI UUID and other users the host name | yes | yes |
+| How it is tested | the rules run as unit tests on every platform against a test file tree | unit tests, and a test on the `macos-latest` CI runner that reads the real platform UUID | unit tests, and a test on the `windows-latest` CI runner that reads the real `MachineGuid` and network adapters |
+
+On other operating systems the id is `--host-id` or the host name, and the
+fingerprint uses the host name only.
+
 ## FIPS 140-3
 
 Which platforms have a published `-fips` binary, and whether
