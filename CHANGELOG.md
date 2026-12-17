@@ -107,6 +107,24 @@
 - dependencies
   - The container image carries Alpine's fix for CVE-2026-38753 in busybox
     and its `ssl_client` (1.38.0-r10). The 0.23.0 image has 1.38.0-r9
+  - `urfave/cli/v3` to 3.15.2 (was 3.14.0), the command-line parser. Check
+    results and output are unchanged. Some command lines behave differently:
+    `syver help add file` and `syver -h add file` show the help for
+    `add file`, not for `add`; `--help` followed by another word, as in
+    `syver validate --help extra`, shows that command's help instead of
+    failing with "No help topic"; a boolean flag given an empty value, such
+    as `--no-color=` or `render --debug=`, is now a usage error (exit 2)
+    where it used to mean true; and `--version=false` shows the help instead
+    of the version. The script from `syver completion bash` now works
+    without the bash-completion package
+  - `moby/sys/mountinfo` to 0.8.0 (was 0.7.4), which reads the mount table.
+    `mount` checks no longer fail with `bufio.Scanner: token too long` on a
+    host whose mount table has an entry over 64 KiB, such as an overlay
+    mount with hundreds of lower directories
+  - `onsi/gomega` to 1.46.0 (was 1.45.0), behind the matchers. When a
+    matcher's error message prints a map, the keys are now in sorted order
+  - `golang.org/x/crypto` 0.62.0, `golang.org/x/net` 0.65.0 and
+    `golang.org/x/text` 0.45.0
 
 ## 0.23.0 based on krameff/goss v0.6.0 - fixes
 
