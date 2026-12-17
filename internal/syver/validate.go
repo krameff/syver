@@ -16,6 +16,7 @@ import (
 	"github.com/fatih/color"
 	"github.com/onsi/gomega/format"
 
+	"github.com/krameff/syver/internal/hostinfo"
 	"github.com/krameff/syver/outputs"
 	"github.com/krameff/syver/resource"
 	"github.com/krameff/syver/system"
@@ -112,9 +113,77 @@ func checkFormatOptions(c *util.Config, warnIgnored bool) {
 	}
 	if warnIgnored {
 		for _, opt := range ignored {
+			if strings.EqualFold(opt, includeHostOption) {
+				continue // its own WARN below
+			}
 			log.Printf("[WARN] format option %q has no effect on the %s format", opt, c.OutputFormat)
 		}
+		// validate writes the host block by default; include_host is serve's
+		// opt-in, so here it changes nothing.
+		if util.IsValueInList(includeHostOption, c.FormatOptions) {
+			log.Printf("[WARN] format option %q only applies to serve; validate writes the host block by default", includeHostOption)
+		}
 	}
+}
+
+// The format options that govern the host and run blocks.
+const (
+	includeHostOption = "include_host"
+	excludeHostOption = "exclude_host"
+)
+
+// discoverHost is hostinfo.Discover; a variable so a test can count calls.
+var discoverHost = hostinfo.Discover
+
+// hostAndRun builds the host and run blocks for format. The run block is
+// written by every format that writes the host block; the host is discovered
+// only when it will be written: never for a format without the block, nor
+// with -o exclude_host. Labels and the override are validated again here for
+// library callers, which bypass the flags' Validators.
+func hostAndRun(ctx context.Context, c *util.Config, format string) (*util.HostInfo, *util.RunInfo, error) {
+	if !outputs.WritesHostBlock(format) {
+		return nil, nil, nil
+	}
+	labels, err := ParseLabels(c.Labels)
+	if err != nil {
+		return nil, nil, err
+	}
+	if c.HostID != "" {
+		if err := ValidateHostID(c.HostID); err != nil {
+			return nil, nil, err
+		}
+	}
+	run := &util.RunInfo{SyverVersion: appVersionOf(c), Spec: specForOutput(c.Spec)}
+	if util.IsValueInList(excludeHostOption, c.FormatOptions) {
+		return nil, run, nil
+	}
+	host := discoverHost(ctx, c.HostID, labels)
+	return &host, run, nil
+}
+
+// appVersionOf is the version the run block reports: what `syver --version`
+// prints, else the stamped util.Version, else "(devel)".
+func appVersionOf(c *util.Config) string {
+	switch {
+	case c.AppVersion != "":
+		return c.AppVersion
+	case util.Version != "":
+		return util.Version
+	}
+	return "(devel)"
+}
+
+// specForOutput is the spec path the run block reports: absolute, without
+// resolving symlinks; "-" (stdin) and "" stay as they are.
+func specForOutput(spec string) string {
+	if spec == "" || spec == "-" {
+		return spec
+	}
+	abs, err := filepath.Abs(spec)
+	if err != nil {
+		return spec
+	}
+	return abs
 }
 
 func getOutputer(c *bool, format string) (outputs.Outputer, error) {
@@ -167,8 +236,15 @@ func ValidateConfig(ctx context.Context, c *util.Config, syverConfig *SyverConfi
 
 	// Needed for contains-elements
 	format.UseStringerRepresentation = true
+	// Once, before the retry loop: every attempt reports the same host.
+	host, run, err := hostAndRun(ctx, c, c.OutputFormat)
+	if err != nil {
+		return 1, err
+	}
 	outputConfig := util.OutputConfig{
 		FormatOptions: c.FormatOptions,
+		Host:          host,
+		Run:           run,
 	}
 
 	sys := system.New(c.PackageManager)
