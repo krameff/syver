@@ -1,0 +1,9 @@
+# example-manager: brew
+# example-brew: none
+# example-expect: error --package brew: no Homebrew prefix found at /opt/homebrew or /usr/local
+# --8<-- [start:spec]
+syver-version: 0.24.0
+package:
+  wget:
+    installed: false
+# --8<-- [end:spec]

@@ -1,0 +1,11 @@
+# example-manager: brew
+# example-brew: formula openssl@3 3.5.0_1
+# example-expect: pass
+# --8<-- [start:spec]
+syver-version: 0.24.0
+package:
+  openssl@3:
+    installed: true
+    versions:
+      version-constraint: ">= 3.5.0"
+# --8<-- [end:spec]

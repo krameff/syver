@@ -21,8 +21,11 @@ conversion, because the format did not change.
 
 ## Breaking changes
 
-Specs keep working, with one exception: a spec holding a second YAML document
-after a `---`, which goss ignores, is refused (first row). Almost everything
+Specs keep working, with three exceptions: a spec holding a second YAML
+document after a `---`, which goss ignores, is refused; a `package:` check on a
+host where no package manager is detected fails instead of reading as not
+installed; and a `package:` check on a Mac with Homebrew reads Homebrew (first
+three rows). Almost everything
 else that breaks is something that referenced the product by name; the exception is the Go library API,
 which changed to carry a `context.Context` and a service's masked state (last
 three rows).
@@ -30,6 +33,8 @@ three rows).
 | What | goss | Syver | Affects you if |
 | --- | --- | --- | --- |
 | A spec with a second YAML document after a `---` | Only the first document is read; the rest is ignored without a warning | Refused, naming the file and line; Syver 0.23.0 or later | Your spec has a `---` between two sets of checks. See [one YAML document per file](gossfile.md#one-yaml-document-per-file) |
+| `package:` on a host where no package manager is detected | Every package reads as not installed, so `installed: false` passes without checking anything | Every `package:` check fails, saying no package manager was detected; Syver 0.24.0 or later | You run `package:` checks on a Linux host where Syver recognises no supported distribution and finds none of rpm, dpkg, apk or pacman, or on a Mac without Homebrew. See [when no package manager is detected](package-versions.md#when-no-package-manager-is-detected) |
+| `package:` on macOS | Every package reads as not installed | Checks Homebrew's formulae and casks; Syver 0.24.0 or later | You run `package:` checks on a Mac with Homebrew. See [Homebrew (macOS)](package-versions.md#homebrew-macos) |
 | Binary name | `goss` | `syver` | Anything shells out to `goss` by name. `install.sh` no longer puts a `goss` on your `PATH` |
 | Outbound `User-Agent` on `http` checks | `goss/<version>` | `syver/<version>` | You assert on the User-Agent server-side |
 | Checksum file | `goss_<ver>_SHA256SUMS` | `syver_<ver>_SHA256SUMS` | You verify release checksums by filename |
@@ -71,7 +76,7 @@ keeps working. How long they last is set out in the
 | Nagios output prefix | `GOSS OK` / `GOSS CRITICAL` | Deliberately unchanged |
 | `goss_tests_*` Prometheus metrics | Still emitted | Syver metrics emit alongside, not instead |
 | `application/vnd.goss-*` Accept headers | Still accepted | No vendor header still yields `vnd.goss-` |
-| gossfile syntax, resource types, matchers | Unchanged | No spec rewrite needed, unless a spec holds a second YAML document (see Breaking changes) |
+| gossfile syntax, resource types, matchers | Unchanged | No spec rewrite needed, unless a spec holds a second YAML document, or checks packages on a host with no package manager (see Breaking changes) |
 
 ### Compatibility policy
 
@@ -117,14 +122,15 @@ Everything in [Nothing to change](#nothing-to-change) carries over as it is.
 ### Verifying releases
 
 Upstream `goss-org/goss` publishes no signatures. This fork GPG-signs its
-release checksums.
+release checksums and, from 0.24.0, also signs them with ML-DSA.
 
 Releases 0.7.0 to 0.23.0 are signed with `krameff-syver-key.asc`, fingerprint
 `CD218D529C95DC65A71F18D84C9E5095CABE5092`, in `.sig` files. From 0.20.0 each
 release is also signed with the RSA-4096 key `krameff-syver-key-rsa.asc`
 (`AC1C7F6FEC28F09F8DCF352DDBEADDD13E62F866`), in `.rsa.sig` files, which also
 work where gpg runs in FIPS mode. Releases after 0.23.0 have no `.sig` file.
-If you imported the earlier
+From 0.24.0 they also carry a post-quantum `.mldsa.sig`, checked with OpenSSL
+3.5 or later. If you imported the earlier
 `krameff-goss-key.asc` from a 0.6.0 release, import the new one as well: the
 old key will not verify 0.7.0 artifacts. See
 [Verifying release signatures](installation.md#verifying-release-signatures).
@@ -155,9 +161,11 @@ None of the following are required. Leave them out and nothing changes.
 | [`skip-reason`](gossfile.md#skipping-tests) | Says why a `skip: true` resource was skipped, shown on each of its skipped results |
 | [`service.masked`](gossfile.md#service) | Tells a masked systemd unit apart from a disabled one, which `enabled: false` cannot do |
 | [`glob`](gossfile.md#glob) template function | Ranges over the files matching a pattern, as requested in [goss-org/goss#1141](https://github.com/goss-org/goss/issues/1141) |
+| [`hostname`](gossfile.md#hostname) template function | The host's validated name, for checks that differ from host to host only by name |
+| [Host identity](host-identity.md) | `json`, `structured` and `junit` output say which host and run they came from, with `--host-id` and `--label` to set an id and labels |
 | JUnit [`<properties>`](cli.md#validate) | A resource's `meta:` is carried on each of its JUnit test cases |
 | [`serve` over HTTPS](cli.md#serve) | `--tls-cert` and `--tls-key` serve the health endpoint and `/metrics` over HTTPS, following the proposal in [goss-org/goss#1160](https://github.com/goss-org/goss/pull/1160) |
-| [FIPS 140-3 state](installation.md#fips-140-3-mode) | `syver --version` reports whether the binary was built with a frozen Go Cryptographic Module and whether it is running in FIPS 140-3 mode; goss reports neither |
+| [FIPS 140-3](fips.md) | `syver --version` reports whether the binary was built with a frozen Go Cryptographic Module and whether it is running in FIPS 140-3 mode, and releases publish `-fips` binaries built with a validated module; goss has neither |
 
 Process and port lookups moved from two unmaintained libraries
 (`goss-org/go-ps` and `goss-org/GOnetstat`) to the maintained `gopsutil`. Specs
@@ -270,6 +278,7 @@ IPv4. A socket on
 | `syver-version:` top-level key | Ignored | Names the oldest Syver release the file needs, and makes an unknown top-level key in it, or in any file it includes, an error |
 | A `{{` that `add` or `autoadd` records from the host | Written as is, so it runs as a template the next time the spec is read | Written as `` {{`{{`}} ``, which renders back to `{{`; Syver 0.23.0 or later |
 | `pkg-baseline:` top-level key | Silently ignored | Checks that a Linux host has exactly a recorded set of installed packages. Syver 0.9.2 to 0.16.1 warn that it is unknown and skip it |
+| `version-constraint:` matcher | `unknown matcher` | Orders a `package:` check's versions the way the host's package manager does; Syver 0.24.0 or later |
 
 ---
 
@@ -282,11 +291,13 @@ IPv4. A socket on
 | Nested add subcommand | `add goss` | `add syver`, and `add goss` still works |
 | `add pkg-baseline` | n/a | Records every installed package on a Linux host; Syver 0.20.0 or later |
 | `serve --tls-cert`, `--tls-key` | n/a | Serve over HTTPS; Syver 0.21.0 or later |
+| `--package brew` | n/a | Homebrew on macOS; Syver 0.24.0 or later. A usage error on any other OS |
+| `validate`, `serve` `--host-id`, `--label` | n/a | Set the id and labels in the [host block](host-identity.md); Syver 0.24.0 or later |
 | Usage errors (unknown flag or command, bad value) | Exit 1, or 3 for an unknown command; full help on stdout | Exit 2; the error and a pointer to `--help` on stderr, nothing on stdout; Syver 0.23.0 or later |
 | `validate --retry-timeout` with a machine-readable format | Every attempt's result on stdout, with retry lines between them | Only the last attempt's result on stdout, one line per earlier attempt on stderr; Syver 0.23.0 or later |
 | `validate` error under `json`, `structured`, `junit`, `tap`, `prometheus` or `silent` | `Error: ...` on stdout | On stderr, stdout holds only the result; Syver 0.23.0 or later |
 | `--format nagios` exit code when the spec cannot be read, or `--retry-timeout` runs out | 78, or 3 | 3 (UNKNOWN), or 2 (CRITICAL); Syver 0.23.0 or later |
-| Subcommands, flags, matchers | n/a | Otherwise identical |
+| Subcommands, flags and matchers not listed on this page | n/a | Identical |
 
 ---
 
@@ -295,7 +306,8 @@ IPv4. A socket on
 Every variable goss had is paired. `SYVER_*` takes priority when set to a non-empty
 value; otherwise `GOSS_*` applies. An exported-but-empty `SYVER_*` is treated as
 unset and never shadows a real `GOSS_*`. Variables new in Syver, such as
-`SYVER_TLS_CERT` and `SYVER_TLS_KEY`, have a `SYVER_*` name only.
+`SYVER_TLS_CERT`, `SYVER_TLS_KEY`, `SYVER_HOST_ID` and `SYVER_LABELS`, have a
+`SYVER_*` name only.
 
 | Item | goss | Syver |
 | --- | --- | --- |
@@ -332,6 +344,7 @@ unset and never shadows a real `GOSS_*`. Variables new in Syver, such as
 | JUnit | n/a | `<skipped>` carries the reason as `message`; a resource's `meta:` becomes `<properties>` on each test case |
 | JSON, structured | n/a | A `skip-reason` field on skipped results |
 | Nagios, Prometheus | n/a | Unchanged |
+| Host and run blocks | none | `validate`'s `json` and `structured` output gain top-level `host` and `run` objects, and `junit` gains `syver.host.*` and `syver.run.*` suite properties and a `hostname` attribute; `-o exclude_host` leaves the host out. `serve` writes them only with `-o include_host`. Existing keys are unchanged; Syver 0.24.0 or later. See [Host identity](host-identity.md) |
 
 ---
 

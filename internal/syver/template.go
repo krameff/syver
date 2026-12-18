@@ -17,6 +17,8 @@ import (
 	"text/template"
 
 	"github.com/go-sprout/sprout/sprigin"
+
+	"github.com/krameff/syver/internal/hostinfo"
 )
 
 // TemplateFilter is the type of the Goss Template Filter which include custom variables and functions.
@@ -202,8 +204,22 @@ func findStringSubmatch(pattern, input string) map[string]interface{} {
 	return elsMap
 }
 
+// templateHostnameSource is where the hostname template function reads the
+// name: hostinfo.Hostname, memoised per process. A variable so a test can
+// give it a source of its own.
+var templateHostnameSource = hostinfo.Hostname
+
+// templateHostname is the "hostname" template function: the validated
+// system host name, the same value as host.hostname in the output. A name
+// that fails the host name rule fails the render, so it is never written into
+// the spec's YAML. It logs nothing.
+func templateHostname() (string, error) {
+	return templateHostnameSource()
+}
+
 var funcMap = template.FuncMap{
 	"mkSlice":            mkSlice,
+	"hostname":           templateHostname,
 	"readFile":           readFile,
 	"glob":               templateGlob,
 	"getEnv":             getEnv,

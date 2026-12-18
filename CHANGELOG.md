@@ -1,5 +1,137 @@
 # Changelog
 
+## 0.24.0 based on krameff/goss v0.6.0 - signing, FIPS builds, host identity and package versions
+
+- `pkg-baseline` orders package versions correctly on every rpm
+  - `version-match: newer` ordered rpm versions wrongly on rpm older than
+    4.16 (RHEL 8, SUSE 15) when they differed in epoch or in the number of
+    version parts, so an older installed package could pass and a newer one
+    fail. Versions are now ordered the same way on every rpm release
+  - A recorded Debian version that dpkg itself rejects is now an error
+    instead of being compared
+- FIPS 140-3 builds
+  - New `syver-linux-amd64-fips`, `syver-linux-arm64-fips` and
+    `syver-windows-amd64-fips.exe` binaries are built with the Go
+    Cryptographic Module v1.26.0 (CMVP certificate #5581) and start in FIPS
+    140-3 mode. In that mode an `https` check against a server that offers no
+    FIPS 140-3 approved TLS settings fails, so a spec that passes with the
+    ordinary binary can fail with these. `syver --version` reports the same
+    version on its first line for both; the third line tells them apart.
+    The ordinary binaries, `install.sh` and the container image are
+    unchanged. `make release/syver-<os>-<arch>-fips` builds one for another
+    platform, with Go 1.27.5 or later. See FIPS 140-3 in the documentation
+- `package:` checks can require a version
+  - `version-constraint:` under `versions:` requires a minimum or a range of
+    versions, for example `">= 8.5.0"` or `">= 1.2 < 2"`, ordered the way the
+    host's package manager orders them (rpm, dpkg, apk or pacman). Alpine's
+    `8.5.0-r0`, RHEL's `el9_5` releases and Debian epochs compare correctly,
+    which `semver-constraint:` cannot do. A package with an epoch needs the
+    epoch written in the constraint, and a version written without a release
+    matches any release of it. An older Syver reports the keyword as an
+    unknown matcher; with `syver-version: 0.24.0` in the file, Syver 0.20.0
+    and later say which release the file needs instead. See Package versions
+    in the documentation
+  - On a Linux host where no package manager is detected (no recognised
+    distribution and none of rpm, dpkg, apk or pacman found), and on a Mac
+    without Homebrew, `package:` checks now fail instead of reporting every
+    package as not installed, so `installed: false` there no longer passes
+    without checking anything. Pass `--package` where the host has one Syver
+    did not detect
+  - `syver autoadd` on Windows no longer stops with "could not detect
+    Package type": Windows has no package backend, so autoadd now skips
+    packages and tries the other types, and `syver autoadd Spooler` adds the
+    service. Some names, such as file paths and account names, still stop
+    it with other errors. A Linux or macOS host with no package manager
+    skips packages the same way
+- `package:` works on macOS through Homebrew
+  - Formulae and casks, `installed` and `versions`, and `version-constraint:`
+    for versions made of digits and dots with an optional `_<revision>`, such
+    as `3.5.0_1`. Syver reads Homebrew's own directories and never runs
+    `brew`, so it gives the same answers run as root. A Mac with Homebrew in
+    `/opt/homebrew` or `/usr/local` uses it without `--package`; a `dpkg` or
+    `rpm` that Homebrew installed is no longer taken for the package manager
+  - A Homebrew alias such as `openssl` is an error naming the formula to
+    write, so a check cannot move to another formula when Homebrew moves the
+    alias. A name installed both as a formula and as a cask needs
+    `formula/<name>` or `cask/<name>`. A version Syver cannot order, such as
+    `10.2p1` or a cask's `latest`, is an error under `version-constraint:`
+    and still works as an exact version
+  - `--package brew` selects Homebrew, and is a usage error anywhere but
+    macOS. `syver add package` on a Mac sets `syver-version: 0.24.0` in the
+    file, because an older Syver does not read Homebrew and would report
+    every package as not installed. `syver autoadd` leaves out a Homebrew
+    alias with a warning. See Homebrew (macOS) in the documentation
+- Output says which host and run it came from
+  - `syver validate` json, structured and junit output now say which host and
+    run they came from. A `host` block carries an id, the hostname, the OS and
+    architecture, whether Syver ran in a container, a fingerprint for telling
+    cloned machines apart, and any labels you set with `--label key=value` or
+    `SYVER_LABELS`; a `run` block carries the Syver version, the spec and the
+    run's start and end times. The id comes from `--host-id` or
+    `SYVER_HOST_ID` if you set one, and otherwise from the machine's own
+    identifier, never written raw
+  - `validate` writes these by default in all three formats, so every
+    consumer of them sees new output. `json` and `structured` gain top-level
+    `host` and `run` keys; existing keys are unchanged. In `junit`, the
+    `<testsuite>` element gains a `hostname` attribute and a `<properties>`
+    element (`syver.host.*` and `syver.run.*` properties) before the first
+    test case. A parser that rejects unknown keys or elements, or compares the
+    output byte for byte, needs updating. `-o exclude_host` leaves out the
+    host block, the `hostname` attribute and the `syver.host.*` properties;
+    the run block and the `syver.run.*` properties stay. `syver serve`
+    responses are unchanged unless you start it with `-o include_host`
+  - Templates gain a `hostname` function. See Host identity in the
+    documentation
+  - When the machine's own identifier is there but cannot be read on a run,
+    Syver logs one warning naming it and the id it used instead, because that
+    run's id and fingerprint differ from the host's usual ones. On a Mac, the
+    identifier is read with a 5 second limit and a second try. A machine with
+    no identifier at all, as in most containers, falls back to the host name
+    without a warning
+- A resource that checks nothing no longer crashes `documentation` output
+  or `-o sort`
+  - A resource whose only attributes are empty lists, such as
+    `runlevels: []`, or that sets no attributes at all, made
+    `syver validate -f documentation` crash with a Go panic and exit 2. With
+    `-o sort` it crashed every format that accepts the option, once the spec
+    held other resources too, and `syver serve` dropped the connection
+    instead of answering in those formats. Such a resource now adds nothing
+    to the output and the count in every format, as `rspecish` already did:
+    the run reports the other checks and exits 0 when they pass, and each
+    empty list is still warned about once
+- release signing
+  - Releases are no longer signed with the Ed25519 key: there are no `.sig`
+    files. Verify the `.rsa.sig` file with `krameff-syver-key-rsa.asc`, as
+    `install.sh` does. `krameff-syver-key.asc` stays in the repository for
+    checking 0.23.0 and earlier, but is no longer attached to releases: a
+    script that downloads it from a release gets a 404
+  - The checksum file and the SBOMs also carry a post-quantum signature,
+    ML-DSA-87 (FIPS 204), in `.mldsa.sig` files. Check it with OpenSSL 3.5
+    or later and `krameff-syver-key-mldsa.pem`; gpg cannot. The checksum
+    file lists the key, so the RSA signature vouches for it
+  - Nothing in the released binaries, packages or images changes
+- dependencies
+  - The container image carries Alpine's fix for CVE-2026-38753 in busybox
+    and its `ssl_client` (1.38.0-r10). The 0.23.0 image has 1.38.0-r9
+  - `urfave/cli/v3` to 3.15.2 (was 3.14.0), the command-line parser. Check
+    results and output are unchanged. Some command lines behave differently:
+    `syver help add file` and `syver -h add file` show the help for
+    `add file`, not for `add`; `--help` followed by another word, as in
+    `syver validate --help extra`, shows that command's help instead of
+    failing with "No help topic"; a boolean flag given an empty value, such
+    as `--no-color=` or `render --debug=`, is now a usage error (exit 2)
+    where it used to mean true; and `--version=false` shows the help instead
+    of the version. The script from `syver completion bash` now works
+    without the bash-completion package
+  - `moby/sys/mountinfo` to 0.8.0 (was 0.7.4), which reads the mount table.
+    `mount` checks no longer fail with `bufio.Scanner: token too long` on a
+    host whose mount table has an entry over 64 KiB, such as an overlay
+    mount with hundreds of lower directories
+  - `onsi/gomega` to 1.46.0 (was 1.45.0), behind the matchers. When a
+    matcher's error message prints a map, the keys are now in sorted order
+  - `golang.org/x/crypto` 0.62.0, `golang.org/x/net` 0.65.0 and
+    `golang.org/x/text` 0.45.0
+
 ## 0.23.0 based on krameff/goss v0.6.0 - fixes
 
 - `addr`, `dns` and `service` fixes

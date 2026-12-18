@@ -17,6 +17,8 @@ type JUnit struct{}
 func (r JUnit) ValidOptions() []*formatOption {
 	return []*formatOption{
 		{name: foSort},
+		{name: foExcludeHost},
+		{name: foIncludeHost},
 	}
 }
 
@@ -37,8 +39,10 @@ func (r JUnit) Output(w io.Writer, results <-chan []resource.TestResult,
 
 	var startTime time.Time
 	var endTime time.Time
+	var span runSpan
 	for resultGroup := range results {
 		for _, testResult := range resultGroup {
+			span.add(testResult)
 			if startTime.IsZero() || testResult.StartTime.Before(startTime) {
 				startTime = testResult.StartTime
 			}
@@ -79,10 +83,25 @@ func (r JUnit) Output(w io.Writer, results <-chan []resource.TestResult,
 	}
 
 	duration := endTime.Sub(startTime)
+	host := hostBlock(outConfig)
+	// The standard hostname attribute, when there is a valid host name.
+	hostnameAttr := ""
+	if host != nil && host.Hostname != "" {
+		hostnameAttr = " hostname=\"" + escapeString(host.Hostname) + "\""
+	}
 	fmt.Fprintln(w, "<?xml version=\"1.0\" encoding=\"UTF-8\"?>")
 	fmt.Fprintf(w, "<testsuite name=\"goss\" errors=\"0\" tests=\"%d\" "+
-		"failures=\"%d\" skipped=\"%d\" time=\"%.3f\" timestamp=\"%s\">\n",
-		testCount, failed, skipped, duration.Seconds(), timestamp)
+		"failures=\"%d\" skipped=\"%d\" time=\"%.3f\" timestamp=\"%s\"%s>\n",
+		testCount, failed, skipped, duration.Seconds(), timestamp, hostnameAttr)
+	// Suite properties come before the first testcase, where the JUnit XML
+	// schema puts them.
+	if props := junitSuiteProperties(host, runBlock(outConfig, span)); len(props) > 0 {
+		fmt.Fprintln(w, "<properties>")
+		for _, p := range props {
+			fmt.Fprintf(w, "<property name=\"%s\" value=\"%s\"/>\n", escapeString(p.name), escapeString(p.value))
+		}
+		fmt.Fprintln(w, "</properties>")
+	}
 
 	for i := 0; i < testCount; i++ {
 		fmt.Fprintf(w, "%s", summary[i])

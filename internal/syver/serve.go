@@ -257,6 +257,20 @@ func newHealthHandler(ctx context.Context, c *util.Config) (*healthHandler, erro
 	noColorOnce.Do(func() { color.NoColor = true })
 	cache := cache.New(c.Cache, 30*time.Second)
 
+	// serve is unauthenticated, so the host and run blocks are written only
+	// when the operator asks with -o include_host, and the host is discovered
+	// (once, here) only then. Every format that writes the blocks is
+	// discovered for, since a request can negotiate any of them.
+	var host *util.HostInfo
+	var run *util.RunInfo
+	if util.IsValueInList(includeHostOption, outputs.NormalizeFormatOptions(c.FormatOptions)) {
+		var err error
+		host, run, err = hostAndRun(ctx, c, "json")
+		if err != nil {
+			return nil, err
+		}
+	}
+
 	// Discovery runs once, here, and its results hold for the life of the
 	// server; requests re-run the checks, not the discovery phase.
 	discovered, err := resolveDiscovered(ctx, c, true)
@@ -283,6 +297,8 @@ func newHealthHandler(ctx context.Context, c *util.Config) (*healthHandler, erro
 		syverMu:       &sync.Mutex{},
 		maxConcurrent: c.MaxConcurrent,
 		writeTimeout:  serveResponseWriteTimeout,
+		host:          host,
+		run:           run,
 	}
 	return health, nil
 }
@@ -301,6 +317,10 @@ type healthHandler struct {
 	// writeTimeout is serveResponseWriteTimeout, read once here so request
 	// goroutines never touch the package variable.
 	writeTimeout time.Duration
+
+	// host and run are set only with -o include_host; nil writes no block.
+	host *util.HostInfo
+	run  *util.RunInfo
 
 	// baseCtx is the server's context, not any one request's. fillCache runs a
 	// single shared sweep and hands the same result to every waiter, so scoping
@@ -461,6 +481,8 @@ func (h healthHandler) output(trc <-chan []resource.TestResult, outputer outputs
 	var b bytes.Buffer
 	outputConfig := util.OutputConfig{
 		FormatOptions: h.c.FormatOptions,
+		Host:          h.host,
+		Run:           h.run,
 	}
 	// The outputter still writes the body; its return value is deliberately
 	// ignored for the status. See anyFailed.

@@ -3,11 +3,15 @@ package util
 import (
 	"bytes"
 	"context"
-
-	//"fmt"
+	"errors"
+	"fmt"
 	"os/exec"
 	"syscall"
 )
+
+// ErrOutputLimit is wrapped by Command.Err when a command writes more than
+// its MaxOutput to stdout or to stderr.
+var ErrOutputLimit = errors.New("output exceeds the limit")
 
 type Command struct {
 	name           string
@@ -15,6 +19,36 @@ type Command struct {
 	Stdout, Stderr bytes.Buffer
 	Err            error
 	Status         int
+
+	// MaxOutput, when positive, is the most Run keeps of stdout and of
+	// stderr, each. Output past it is read and discarded, so the child is
+	// never blocked on a full pipe, and Run sets Err to an error wrapping
+	// ErrOutputLimit whatever the exit status was. Zero keeps everything.
+	MaxOutput int64
+}
+
+// cappedBuffer keeps the first max bytes written to it and records whether
+// more arrived. exec.Cmd copies stdout and stderr from separate goroutines,
+// each into its own writer, and Wait returns only once both copies are done,
+// so neither buffer is read while it is still being written.
+type cappedBuffer struct {
+	buf  *bytes.Buffer
+	max  int64
+	over bool
+}
+
+func (c *cappedBuffer) Write(p []byte) (int, error) {
+	room := c.max - int64(c.buf.Len())
+	if room < int64(len(p)) {
+		c.over = true
+		if room > 0 {
+			c.buf.Write(p[:room])
+		}
+		// Report the whole write as taken, so the copy keeps draining the
+		// pipe instead of failing it.
+		return len(p), nil
+	}
+	return c.buf.Write(p)
 }
 
 // NewCommandContext builds a command bound to ctx, so that cancelling the
@@ -41,8 +75,16 @@ func NewCommandContext(ctx context.Context, name string, arg ...string) *Command
 }
 
 func (c *Command) Run() error {
-	c.Cmd.Stdout = &c.Stdout
-	c.Cmd.Stderr = &c.Stderr
+	var capped []*cappedBuffer
+	if c.MaxOutput > 0 {
+		out := &cappedBuffer{buf: &c.Stdout, max: c.MaxOutput}
+		errb := &cappedBuffer{buf: &c.Stderr, max: c.MaxOutput}
+		capped = []*cappedBuffer{out, errb}
+		c.Cmd.Stdout, c.Cmd.Stderr = out, errb
+	} else {
+		c.Cmd.Stdout = &c.Stdout
+		c.Cmd.Stderr = &c.Stderr
+	}
 
 	// FIRST, and before the LookPath early return below: on Windows
 	// configureProcessGroup has already created a Job Object handle, and every
@@ -80,6 +122,13 @@ func (c *Command) Run() error {
 		}
 	} else {
 		c.Status = 0
+	}
+	for i, b := range capped {
+		if b.over {
+			stream := [...]string{"stdout", "stderr"}[i]
+			c.Err = fmt.Errorf("%s: %s %w of %d bytes", c.name, stream, ErrOutputLimit, c.MaxOutput)
+			break
+		}
 	}
 	return c.Err
 }

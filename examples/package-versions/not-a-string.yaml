@@ -1,0 +1,10 @@
+# example-manager: apk
+# example-installed: curl 8.5.0-r0
+# example-expect: error syntax error: invalid 'version-constraint' argument. Expected string value, but received: int: 8
+# --8<-- [start:spec]
+package:
+  curl:
+    installed: true
+    versions:
+      version-constraint: 8
+# --8<-- [end:spec]

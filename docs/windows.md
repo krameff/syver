@@ -259,8 +259,12 @@ unaffected in practice: it works on Windows.
 **`package:`.** Windows has no package-manager backend, so every assertion
 errors with `could not detect Package type on this system, please use --package
 flag to explicitly set it`. It does not silently answer "not installed", which
-it did before 0.11.0. A backend over the Add/Remove Programs registry
-hives is planned.
+it did before 0.11.0. A `package:` check with a `version-constraint` fails
+the same way: its `installed:` reports the error and its `versions:` is
+skipped. `syver add package` fails with the same error, and `syver autoadd`
+skips packages and tries the name as the other types. `--package brew` is a
+usage error, `brew is supported on macOS only`. A backend over the
+Add/Remove Programs registry hives is planned.
 
 **`pkg-baseline:`.** Package inventory is Linux only. Every result fails with
 `package inventory is supported on Linux only (rpm, dpkg, apk, pacman)`, and
@@ -343,6 +347,39 @@ The `user:` and `group:` fixtures each assert that a deliberately absent account
 reports `exists: false` without erroring. Those two cases exist because that
 exact behaviour regressed once.
 
+## Host identity on Windows
+
+`json`, `structured` and `junit` output carry a `host` block naming the host
+the results came from; [Host identity](host-identity.md) explains it. On
+Windows:
+
+* **The id comes from `MachineGuid`**, under
+  `HKLM\SOFTWARE\Microsoft\Cryptography`, written as a keyed hash so the
+  GUID itself never appears in the output (`id-source: machine-guid`). When
+  there is none, the SMBIOS system UUID is used (`dmi-uuid`), then the host
+  name.
+* **Standard users get the same answer as administrators.** `MachineGuid`, the
+  SMBIOS table and the network adapter details Syver reads are all readable
+  without elevation, so the id and the fingerprint are the same either way.
+  Measured on Windows Server 2025 for an administrator and a standard user.
+* **The host name is the DNS host name**, which can differ from
+  `%COMPUTERNAME%`, the NetBIOS name. It is the value of `hostname` in the
+  output and of the `{{ hostname }}` template function.
+* **Network adapters** count when Windows reports them as hardware interfaces:
+  wired adapters always, Wi-Fi adapters only with the address their maker
+  assigned, so a randomised Wi-Fi address does not change the fingerprint.
+* **Imaged machines.** Machines deployed from one image report the same id if
+  they share the image's `MachineGuid`. Set an id of your own on each machine,
+  for example `$env:SYVER_HOST_ID = "web-01"` in PowerShell or
+  `--host-id web-01`, or give each machine its own `MachineGuid` when you
+  deploy it. The fingerprints still differ when the machines' network adapters
+  or host names do.
+* **Windows containers.** Syver looks for the `ContainerType` value Windows
+  sets inside a container, under `HKLM\SYSTEM\CurrentControlSet\Control`,
+  and reports `container: true` when it is there. The SMBIOS system UUID is
+  then not read. Containers made from one image may
+  share a `MachineGuid`, so set `SYVER_HOST_ID` for each.
+
 ## If you run `syver serve` on Windows
 
 The `registry:` and `user:`/`group:` improvements above mean a failing check now
@@ -367,21 +404,53 @@ one-off as suspect, and check the rest of the run before assuming a regression.
 
 ## FIPS 140-3 mode
 
-Set `GODEBUG` the PowerShell way. It stays set for the rest of the session, so
-remove it afterwards:
+What each mode does, and what `--version` reports, is the same as on Linux:
+see [FIPS 140-3](fips.md). On Windows:
 
-```powershell
-$env:GODEBUG = "fips140=on"
-syver --version
-Remove-Item Env:GODEBUG
-```
+* `syver-windows-amd64-fips.exe` (from 0.24.0) is built with the validated Go
+  Cryptographic Module and starts in FIPS 140-3 mode. It is alpha quality like
+  every Windows binary: `validate` and the other commands need
+  `SYVER_USE_ALPHA=1` (see [platforms](platforms.md)); `--version` runs
+  without it.
+* Set `GODEBUG` the PowerShell way. It stays set for the rest of the session,
+  so remove it afterwards. With the ordinary binary as `syver`:
 
-What each mode does, and what `--version` reports, is the same as on Linux: see
-[FIPS 140-3 mode](installation.md#fips-140-3-mode). As there, it is syver's own
-setting: the Windows FIPS policy
-(`HKLM\SYSTEM\CurrentControlSet\Control\Lsa\FipsAlgorithmPolicy`, value
-`Enabled`) does not switch syver into FIPS mode. Check the policy with a
-`registry:` check if you need to.
+    <!-- example: fips-win-mode -->
+    ```powershell
+    $env:GODEBUG = "fips140=on"
+    syver --version        # third line: fips140: mode=on module=none
+    Remove-Item Env:GODEBUG
+    ```
+
+* Check a downloaded binary against the release's checksum file, in the
+  directory you downloaded both to. Check the checksum file's signature first,
+  as [Verifying release signatures](installation.md#verifying-release-signatures)
+  shows.
+
+    <!-- example: fips-win-verify -->
+    ```powershell
+    $v = "0.24.0"   # the release you downloaded
+    $line = Select-String -Path ".\syver_${v}_SHA256SUMS" -Pattern ' syver-windows-amd64-fips\.exe$'
+    (Get-FileHash .\syver-windows-amd64-fips.exe -Algorithm SHA256).Hash.ToLower() -eq $line.Line.Split(' ')[0]
+    # True: the binary is the one the release lists
+    ```
+
+    Anything other than `True`, an error included, means the file is not the
+    one the release lists: keep the release's file name, or download it
+    again.
+
+* The mode is syver's own: the Windows FIPS policy does not switch syver into
+  FIPS mode. To check the policy as part of a spec:
+
+    <!-- example: fips-win-registry -->
+    ```yaml
+    registry:
+      HKLM\SYSTEM\CurrentControlSet\Control\Lsa\FipsAlgorithmPolicy\Enabled:
+        exists: true
+        value: "1"
+    ```
+
+    It passes when the policy is on: `Enabled` is the `REG_DWORD` 1.
 
 ## Behaviour changes since 0.11.0
 

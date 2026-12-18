@@ -1,0 +1,9 @@
+# example-manager: brew
+# example-brew: formula terraform 1.5.7
+# example-expect: error invalid package name "hashicorp/tap/terraform": Syver reads Homebrew's Cellar, which is keyed by short name; write terraform
+# --8<-- [start:spec]
+syver-version: 0.24.0
+package:
+  hashicorp/tap/terraform:
+    installed: true
+# --8<-- [end:spec]

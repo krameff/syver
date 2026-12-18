@@ -14,7 +14,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-const allFormatOptions = "exclude_raw, perfdata, pretty, sort, verbose"
+const allFormatOptions = "exclude_host, exclude_raw, include_host, perfdata, pretty, sort, verbose"
 
 // An unknown -o value must not stop validate: a typo in a unit's
 // SYVER_FMT_OPTIONS used to be silently accepted, and refusing to run over it

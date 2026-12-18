@@ -1,0 +1,10 @@
+# example-manager: dpkg
+# example-installed: libpam-runtime 1.7.0-5
+# example-expect: fail
+# --8<-- [start:spec]
+package:
+  libpam-runtime:
+    installed: true
+    versions:
+      version-constraint: ">= 1.7.0-6"
+# --8<-- [end:spec]

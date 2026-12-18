@@ -29,9 +29,19 @@ func emptyMatcherGroupError(name string) error {
 	return fmt.Errorf("syntax error: invalid '%s' argument. An empty value %w", name, errEmptyMatcherGroup)
 }
 
+// ErrVersionConstraintOutsidePackage is the version-constraint keyword used
+// anywhere but a package: check's versions:, where it would have no package
+// manager to order by. docs/package-versions.md quotes it.
+var ErrVersionConstraintOutsidePackage = errors.New("syntax error: version-constraint orders package versions and is valid only under package: versions")
+
 func matcherToGomegaMatcher(matcher any) (matchers.SyverMatcher, error) {
 	// Default matchers
 	switch x := matcher.(type) {
+	case matchers.SyverMatcher:
+		// Already bound by the resource, such as a package: check's
+		// version-constraint (bindVersionConstraints). YAML never decodes to
+		// one.
+		return x, nil
 	case string:
 		return matchers.WithSafeTransform(matchers.ToString{}, matchers.Equal(x)), nil
 	case float64, int:
@@ -123,7 +133,7 @@ func matcherToGomegaMatcher(matcher any) (matchers.SyverMatcher, error) {
 		return matchers.HaveKey(subMatcher), nil
 	case "contain-element":
 		switch value.(type) {
-		case map[string]any, string, float64, int:
+		case map[string]any, string, float64, int, matchers.SyverMatcher:
 		default:
 			return nil, invalidArgSyntaxError("contain-element", "matcher, string or numeric", value)
 
@@ -190,6 +200,11 @@ func matcherToGomegaMatcher(matcher any) (matchers.SyverMatcher, error) {
 
 		}
 		return matchers.BeSemverConstraint(v), nil
+	case "version-constraint":
+		if _, isStr := value.(string); !isStr {
+			return nil, invalidArgSyntaxError("version-constraint", "string", value)
+		}
+		return nil, ErrVersionConstraintOutsidePackage
 	case "gjson":
 		var subMatchers []matchers.SyverMatcher
 		valueI, ok := value.(map[string]any)
@@ -231,5 +246,5 @@ func sliceToGomega(value any, name string) ([]matchers.SyverMatcher, error) {
 }
 
 func invalidArgSyntaxError(name, expected string, value any) error {
-	return fmt.Errorf("syntax error: invalid '%s' argument. Expected %s value, but received: %T: %q", name, expected, value, value)
+	return fmt.Errorf("syntax error: invalid '%s' argument. Expected %s value, but received: %T: %v", name, expected, value, value)
 }

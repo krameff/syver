@@ -19,6 +19,8 @@ func (r Json) ValidOptions() []*formatOption {
 	return []*formatOption{
 		{name: foPretty},
 		{name: foSort},
+		{name: foExcludeHost},
+		{name: foIncludeHost},
 	}
 }
 
@@ -38,8 +40,10 @@ func (r Json) Output(w io.Writer, results <-chan []resource.TestResult,
 	failed := 0
 	skipped := 0
 	var resultsOut []map[string]any
+	var span runSpan
 	for resultGroup := range results {
 		for _, testResult := range resultGroup {
+			span.add(testResult)
 			if startTime.IsZero() || testResult.StartTime.Before(startTime) {
 				startTime = testResult.StartTime
 			}
@@ -88,6 +92,14 @@ func (r Json) Output(w io.Writer, results <-chan []resource.TestResult,
 	out := make(map[string]any)
 	out["results"] = resultsOut
 	out["summary"] = summary
+	// Keys sort host, results, run, summary: summary stays last, so a reader
+	// that takes the lines after "summary": sees what it always did.
+	if host := hostBlock(outConfig); host != nil {
+		out["host"] = host
+	}
+	if run := runBlock(outConfig, span); run != nil {
+		out["run"] = run
+	}
 
 	var j []byte
 	var err error

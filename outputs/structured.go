@@ -18,6 +18,8 @@ func (r Structured) ValidOptions() []*formatOption {
 	return []*formatOption{
 		{name: foPretty},
 		{name: foSort},
+		{name: foExcludeHost},
+		{name: foIncludeHost},
 	}
 }
 
@@ -40,6 +42,10 @@ type StructuredOutput struct {
 	Results     []StructuredTestResult `json:"results"`
 	Summary     StructureTestSummary   `json:"summary"`
 	SummaryLine string                 `json:"summary-line"`
+	// Host and Run are written only when the caller set them (see
+	// util.OutputConfig), so without them the document is unchanged.
+	Host *util.HostInfo `json:"host,omitempty"`
+	Run  *StructuredRun `json:"run,omitempty"`
 }
 
 // String represents human friendly representation of the test summary
@@ -61,8 +67,10 @@ func (r Structured) Output(w io.Writer, results <-chan []resource.TestResult, ou
 
 	var startTime time.Time
 	var endTime time.Time
+	var span runSpan
 	for resultGroup := range results {
 		for _, testResult := range resultGroup {
+			span.add(testResult)
 			if startTime.IsZero() || testResult.StartTime.Before(startTime) {
 				startTime = testResult.StartTime
 			}
@@ -90,6 +98,8 @@ func (r Structured) Output(w io.Writer, results <-chan []resource.TestResult, ou
 
 	result.Summary.TotalDuration = endTime.Sub(startTime)
 	result.SummaryLine = result.Summary.String()
+	result.Host = hostBlock(outConfig)
+	result.Run = runBlock(outConfig, span)
 
 	marshal := json.Marshal
 	if util.IsValueInList(foPretty, outConfig.FormatOptions) {

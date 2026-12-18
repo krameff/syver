@@ -22,24 +22,29 @@ Releases are assembled on `devel` and merged to `main` at release time, so from
 
 Every tag from v0.7.0 onward is annotated and GPG-signed.
 
-**Two different keys sign two different things, and confusing them makes a good
-signature look like a bad one.**
+**The tag and the release artifacts are signed with different keys, and
+confusing them makes a good signature look like a bad one.**
 
 | What | Signed by | Key |
 | --- | --- | --- |
 | Git tags | the maintainer's own key | `5154CE6E4F8712D87B9C870DCC071079D4E84F77` |
 | Release artifacts v0.7.0 to v0.23.0: `SHA256SUMS`, the SBOMs (`.sig`) | the project signing key, published as [`krameff-syver-key.asc`](krameff-syver-key.asc) | `CD218D529C95DC65A71F18D84C9E5095CABE5092` |
 | Release artifacts from v0.20.0: `SHA256SUMS`, the SBOMs (`.rsa.sig`) | the project RSA-4096 key, which also works with FIPS-mode gpg, published as [`krameff-syver-key-rsa.asc`](krameff-syver-key-rsa.asc) | `AC1C7F6FEC28F09F8DCF352DDBEADDD13E62F866` |
+| Release artifacts from v0.24.0: `SHA256SUMS`, the SBOMs (`.mldsa.sig`) | the project ML-DSA-87 key (FIPS 204, checked with OpenSSL 3.5+, not gpg), published as [`krameff-syver-key-mldsa.pem`](krameff-syver-key-mldsa.pem) | `73b1fd2efc6587bc4ce63bd1b452cd12277b0058b4b10950c9a598080943d954`, the SHA-256 of the key's DER encoding: `openssl pkey -pubin -in krameff-syver-key-mldsa.pem -outform DER` piped to `sha256sum` |
 
-So importing `krameff-syver-key.asc` and then running `git verify-tag` will
-report that it has no public key for the signature. That is expected, not a
-problem with the tag. Verify each with the key that signed it:
+So importing an artifact key such as `krameff-syver-key-rsa.asc` and then
+running `git verify-tag` will report that it has no public key for the
+signature. That is expected, not a problem with the tag. Verify the tag with
+the maintainer key:
 
 ```sh
-git verify-tag v0.11.2                     # maintainer key
-gpg --verify syver_0.11.2_SHA256SUMS.sig \
-             syver_0.11.2_SHA256SUMS       # project key
+git verify-tag v0.23.0                     # maintainer key
 ```
+
+Verify the release artifacts with the key the table names for each signature
+file, as
+[Verifying release signatures](docs/installation.md#verifying-release-signatures)
+shows.
 
 This line previously read "signed with the same key", which had no antecedent
 and invited exactly that mistake.
@@ -96,15 +101,16 @@ artifacts and signatures always correspond to the tag as it now stands.
 
 | Field | Value |
 | --- | --- |
-| Released | pending |
+| Released | 2026-12-14 |
 | Tag | `v0.23.0`, annotated and signed with the MAINTAINER key `5154CE6E...D4E84F77`. Artifacts are signed with the PROJECT keys `CD218D52...CABE5092` (`.sig`, for the last time) and `AC1C7F6F...3E62F866` (`.rsa.sig`) |
-| Commit | pending |
+| Commit | `2b04233`, the `devel` -> `main` merge commit from PR #196 |
 | Base | krameff/goss v0.6.0 |
 | Integration branch | `devel`, in this merge order: four Dependabot updates (PRs #170 to #173), `docs/0.22.0-shipped` (PR #174), `fix/resource-correctness` (PR #175), `fix/dns-test-windows-clock` (PR #176), `fix/user-group-nss` (PR #177), `docs/readme-visibility` (PR #178), `fix/output-and-cli` (PR #179), `fix/install-and-test-gaps` (PR #180), `fix/signed-wrappers` (PR #181), `fix/cli-streams-exit-codes` (PR #182), `deps/gjson-dns-gopsutil` (PR #183), `fix/process-snapshot-race` (PR #184), `fix/release-signing-hardening` (PR #185), `fix/macos-sigint-rekill` (PR #186), `fix/sigint-review-followups` (PR #187), `deps/go1.27.5` (PR #193), `docs/ed25519-sig-notice` (PR #194), then `fix/dcsyver-validate-directly` (PR #195) |
-| Scope | pending |
+| Scope | 26 commits (excluding merges), 145 files, +12846 / -752, measured at `devel` `c57f18a` against `v0.22.0` |
 | Changelog | [0.23.0](CHANGELOG.md#0230-based-on-krameffgoss-v060---fixes) |
 
-A minor release of fixes, with no new spec syntax. `syver add` and
+A minor release of fixes, with no new spec syntax, including a security
+fix ([GHSA-xmvc-vh2g-7q28](https://github.com/krameff/syver/security/advisories/GHSA-xmvc-vh2g-7q28)): `syver add` and
 `syver autoadd` now write a `{{` recorded from the host as `` {{`{{`}} ``,
 so host data can no longer run as a template when the spec is next read,
 and a spec holding a second YAML document is refused instead of having the
@@ -120,7 +126,24 @@ changelog. Built with Go 1.27.5, a security release. This is the last
 release signed with the Ed25519 key; releases are immutable on GitHub from
 this one on. The set of published binaries is unchanged.
 
-**Suites run on** pending.
+**Suites run on 2026-12-13**, on go-builder, on the release tree
+(`fix/dcsyver-validate-directly` with `devel` at `806d10e` merged, plus the
+release docs; the same code as `devel` at `c57f18a`, which differs only in
+`.md` and `docs/` files), under go1.27.5: Linux unit tests under `-race`,
+`make check`, golangci-lint for linux, windows and darwin, coverage,
+yamllint, `mkdocs --strict`, the trivy suppression check, the schema check,
+a second test pass under `GODEBUG=fips140=only`, `make build`, the 64-bit
+integration tests, the dcsyver end-to-end test, and the Windows unit tests
+(`make test`) on a Windows Server 2025 guest. 2450 tests passed, none
+failed; 2453 passed in the FIPS-only pass. Against goldens captured from the
+v0.22.0 tree, 54 files differ, each from an intended change: the FEAT-028
+and FEAT-030 output and exit-code changes, one error line number moved by a
+`docs/schema.yaml` edit, and the new dcsyver check. The vulnerability scan,
+govulncheck for linux, windows and darwin plus trivy in strict mode, found
+nothing on `daa7b8f`, and the one trivy suppression still has no fixed
+version. Every check on PR #195, whose tree is identical to `devel` at
+`c57f18a`, was green, including the per-distro integration tests,
+`macos-latest` and `windows-latest`.
 
 **Audit content compared against v0.22.0** on 2026-12-12, on the release
 tree (`fix/dcsyver-validate-directly` with `devel` at `f0eaf2b` merged), over
@@ -135,7 +158,24 @@ Windows11-CIS-Audit, at `27e1742`, on a Windows 11 host: 1391 checks, every
 one the same as under 0.22.0. RHEL7, UBUNTU18 and AMAZON2 audits are end of
 life and are not part of the comparison.
 
-**Verified after the push**: pending.
+**Verified after the push**, against the published release rather than the
+build log. The tag is an annotated tag object on `2b04233` with a good
+signature from the maintainer key, and its tree is identical to `devel` at
+`c57f18a`. The tag was created through the `v*` ruleset with the
+maintainer's bypass, and the release is immutable. The goldens were captured
+from the tag tree as the new baseline (324 files). The release carries 47
+assets, the same names as 0.22.0. With each project key imported alone into
+an empty keyring, the checksum file and all seven SBOMs verify against the
+Ed25519 key through `.sig` and against the RSA key through `.rsa.sig`;
+neither signature verifies with the other key. Both key files in the
+release assets are byte-identical to the ones in the tag, and every file the
+checksum file lists matches it, including the wrapper scripts, which are
+byte-identical to the ones in the tag. `syver-linux-amd64` shows go1.27.5,
+revision `2b04233`, an unmodified tree, `tidwall/gjson` 1.21.3 and
+`golang.org/x/net` 0.64.0, and reports `syver version 0.23.0` with
+`fips140: mode=off module=none`. `ghcr.io/krameff/syver:v0.23.0` and
+`:latest` are both for linux/amd64 and linux/arm64, annotated with revision
+`2b04233` and version `0.23.0`.
 
 ---
 

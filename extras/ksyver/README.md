@@ -120,3 +120,9 @@ GOSS\_WAIT\_OPTS | Options to use for the syver wait run, when a wait file exist
 GOSS\_VARS | Variables file relative to `GOSS_FILES_PATH` to copy and use | ""
 GOSS\_FILES\_STRATEGY | How files reach the pod. `cp` (copy them in with `kubectl cp`) is the only strategy; any other value is an error | `cp`
 GOSS\_CONTAINER\_PATH | Path within container to put the syver binary and YAML files | `/tmp/syver` (`/tmp/goss` for kgoss)
+
+Each run starts a new pod, which gets a new host name, so the `host` block
+of `json`, `structured` and `junit` output usually names a new host each time. To keep
+one id across runs, put `--host-id <name>` in `SYVER_OPTS`, for example
+`SYVER_OPTS="--host-id web-01 --format json"`. See
+[Host identity](https://syver.readthedocs.io/en/latest/host-identity/#containers).

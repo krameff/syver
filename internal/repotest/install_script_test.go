@@ -28,6 +28,11 @@ import (
 //
 // A URL ending in $FAKE_CURL_BLOCK makes it touch $FAKE_CURL_BLOCKED and
 // sleep, so a test can signal install.sh while it waits on that download.
+// It execs sleep rather than forking it: a signal sent to the process group
+// while sleep is being forked can miss the new process on macOS, and that
+// sleep then holds the test's output pipe open for 60 seconds after
+// install.sh has exited, which reads as install.sh not exiting. With exec
+// there is no new process to miss.
 //
 // A URL ending in $FAKE_CURL_404 behaves like a real 404: with -f (or --fail)
 // curl writes nothing and exits 22, and without it curl saves the server's
@@ -57,7 +62,7 @@ echo "$url" >> "$FAKE_CURL_LOG"
 echo "proto=$proto redir=$redir $url" >> "$FAKE_CURL_LOG.proto"
 if [ -n "$FAKE_CURL_BLOCK" ]; then
   case "$url" in
-    *"$FAKE_CURL_BLOCK") : > "$FAKE_CURL_BLOCKED"; sleep 60; exit 1 ;;
+    *"$FAKE_CURL_BLOCK") : > "$FAKE_CURL_BLOCKED"; exec sleep 60 ;;
   esac
 fi
 notfound() {

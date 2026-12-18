@@ -1,13 +1,23 @@
 package util
 
 import (
+	"bufio"
+	"bytes"
 	"crypto/fips140"
 	"encoding/json"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
 	"runtime/debug"
+	"strings"
 	"testing"
 
+	"github.com/krameff/syver/internal/doctest"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"go.yaml.in/yaml/v3"
 )
 
 // TestFIPS140StateFrom drives the mode and module rules with the inputs each
@@ -89,4 +99,90 @@ func TestFIPS140MatchesTheRunningProcess(t *testing.T) {
 	} else {
 		assert.Equal(t, fips140.Version(), got.Module)
 	}
+}
+
+// fipsPlatformChildEnv makes TestFIPSModeOnThisPlatform's test binary report
+// its FIPS 140-3 state instead of running the test.
+const fipsPlatformChildEnv = "SYVER_TEST_FIPS_PLATFORM_CHILD"
+
+// platformOS maps runtime.GOOS to the OS column of docs/platforms.md's
+// fips-platforms-table.
+var platformOS = map[string]string{"linux": "Linux", "darwin": "macOS", "windows": "Windows"}
+
+// TestFIPSModeOnThisPlatform: docs/platforms.md's fips-platforms-table says,
+// per OS, whether a -fips binary is published and whether GODEBUG=fips140=on
+// turns FIPS 140-3 mode on. The test binary re-runs itself with that setting
+// and the child's reported mode must match the row for the OS it runs on
+// (make test runs it on Linux, macOS and Windows in CI). The published column
+// must match the -fips targets in .goreleaser.yaml.
+//
+// REVERT-PROOF: changing this OS's row to "no" in the mode column fails the
+// mode check; adding darwin_arm64 to the binaries-fips targets fails the
+// published check.
+func TestFIPSModeOnThisPlatform(t *testing.T) {
+	if os.Getenv(fipsPlatformChildEnv) == "1" {
+		fmt.Printf("FIPS140STATE %s\n", FIPS140())
+		return
+	}
+	rows := doctest.TableRows(doctest.Block(t, "docs/platforms.md", "fips-platforms-table"))
+	require.GreaterOrEqual(t, len(rows), 2, "the table has no rows")
+	require.Len(t, rows[0], 3, "header %q: want OS, published, mode", rows[0])
+	table := map[string][]string{}
+	for _, r := range rows[1:] {
+		require.Len(t, r, 3, "row %q", r)
+		table[r[0]] = r
+	}
+	assert.Len(t, table, len(platformOS), "the table lists %v; want a row for each of %v", rows[1:], platformOS)
+
+	// The published column against the -fips build's targets.
+	root, err := doctest.RepoRoot()
+	require.NoError(t, err)
+	b, err := os.ReadFile(filepath.Join(root, ".goreleaser.yaml"))
+	require.NoError(t, err)
+	var cfg struct {
+		Builds []struct {
+			ID      string   `yaml:"id"`
+			Targets []string `yaml:"targets"`
+		} `yaml:"builds"`
+	}
+	require.NoError(t, yaml.Unmarshal(b, &cfg))
+	published := map[string]bool{}
+	for _, bld := range cfg.Builds {
+		if bld.ID == "binaries-fips" {
+			for _, tgt := range bld.Targets {
+				goos, _, _ := strings.Cut(tgt, "_")
+				published[goos] = true
+			}
+		}
+	}
+	for goos, name := range platformOS {
+		if r, ok := table[name]; ok {
+			assert.Equal(t, published[goos], strings.HasPrefix(r[1], "yes"),
+				"%s: the table says %q for a published -fips binary; .goreleaser.yaml binaries-fips targets it: %v", name, r[1], published[goos])
+		}
+	}
+
+	name, ok := platformOS[runtime.GOOS]
+	if !ok {
+		t.Skipf("the table covers %v; this is %s", platformOS, runtime.GOOS)
+	}
+	row, ok := table[name]
+	require.True(t, ok, "no row for %s", name)
+
+	child := exec.Command(os.Args[0], "-test.run=^TestFIPSModeOnThisPlatform$", "-test.count=1")
+	child.Env = append(os.Environ(), fipsPlatformChildEnv+"=1", "GODEBUG=fips140=on")
+	var stderr bytes.Buffer
+	child.Stderr = &stderr
+	out, err := child.Output()
+	require.NoError(t, err, "child with GODEBUG=fips140=on: %s", stderr.String())
+	var state string
+	for sc := bufio.NewScanner(bytes.NewReader(out)); sc.Scan(); {
+		if s, ok := strings.CutPrefix(sc.Text(), "FIPS140STATE "); ok {
+			state = s
+		}
+	}
+	require.NotEmpty(t, state, "the child printed no state:\n%s", out)
+	modeOn := strings.HasPrefix(state, "mode=on ")
+	assert.Equal(t, strings.HasPrefix(row[2], "yes"), modeOn,
+		"%s: the table says %q for GODEBUG=fips140=on; a child with it reports %q", name, row[2], state)
 }

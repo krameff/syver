@@ -122,6 +122,12 @@ Options to use for the goss test run.
 
 **Default:** `--color --format documentation`
 
+Each run starts a new container, which gets a new host name, so the `host` block
+of `json`, `structured` and `junit` output usually names a new host each time. To keep
+one id across runs, put `--host-id <name>` in `SYVER_OPTS`, for example
+`SYVER_OPTS="--host-id web-01 --format json"`. See
+[Host identity](https://syver.readthedocs.io/en/latest/host-identity/#containers).
+
 #### GOSS_WAIT_OPTS
 
 Options to use for the goss wait run, when `./goss_wait.yaml` exists. (Default: `-r 30s -s 1s > /dev/null`)

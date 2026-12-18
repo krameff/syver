@@ -1,0 +1,10 @@
+# example-manager: rpm
+# example-installed: openssl-libs 1:3.5.9-1.el9_9
+# example-expect: error openssl-libs is installed as 1:3.5.9-1.el9_9 (epoch 1); write the epoch in the constraint, e.g. ">= 1:3.6.0"
+# --8<-- [start:spec]
+package:
+  openssl-libs:
+    installed: true
+    versions:
+      version-constraint: ">= 3.6.0"
+# --8<-- [end:spec]

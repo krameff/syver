@@ -81,6 +81,11 @@ jobs:
       - name: Unit tests
         run: make test
 
+      # Signs with the ML-DSA signer from this tree, using throwaway keys,
+      # and checks the result with the runner's OpenSSL the way users do.
+      - name: ML-DSA signatures verify with OpenSSL
+        run: ./ci/mldsa-interop.sh
+
       - name: Security scan (host, windows, darwin)
         env:
           SECURITY_STRICT: "1"
@@ -146,20 +151,11 @@ jobs:
           username: ${{ github.repository_owner }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Import GPG signing key (Ed25519)
-        id: import_gpg
-        uses: crazy-max/ghaction-import-gpg@v7.0.0
-        with:
-          gpg_private_key: ${{ secrets.GPG_PRIVATE_KEY }}
-          passphrase: ${{ secrets.GPG_PASSPHRASE }}
-
-      # The second artifact key exists because a FIPS-mode gpg rejects
-      # Ed25519. It writes its own `.rsa.sig` file rather than a second
-      # signature inside `.sig`: a `.sig` holding two signatures makes
-      # `gpg --verify` exit 2 for anyone who has imported only one key.
+      # The release's only OpenPGP key. It writes the `.rsa.sig` files, which
+      # gpg checks, including gpg in FIPS mode.
       - name: Import GPG signing key (RSA)
         id: import_gpg_rsa
-        uses: crazy-max/ghaction-import-gpg@v7.0.0
+        uses: crazy-max/ghaction-import-gpg@v7.1.0
         with:
           gpg_private_key: ${{ secrets.GPG_RSA_PRIVATE_KEY }}
           passphrase: ${{ secrets.GPG_RSA_PASSPHRASE }}
@@ -170,10 +166,8 @@ jobs:
       # key would ship looking valid while verifying against nothing users
       # have. Each expected fingerprint is read from the checked-in public
       # key rather than hardcoded, so it stays correct through key rotation.
-      - name: Verify the imported keys are the project signing keys
+      - name: Verify the imported key is the project RSA signing key
         env:
-          IMPORTED: ${{ steps.import_gpg.outputs.fingerprint }}
-          PASSPHRASE: ${{ secrets.GPG_PASSPHRASE }}
           IMPORTED_RSA: ${{ steps.import_gpg_rsa.outputs.fingerprint }}
           PASSPHRASE_RSA: ${{ secrets.GPG_RSA_PASSPHRASE }}
         run: |
@@ -237,8 +231,32 @@ jobs:
           gpg --list-secret-keys --with-colons --with-subkey-fingerprints \
             | grep -E '^(sec|ssb|fpr)' || true
 
-          check_key krameff-syver-key.asc "${IMPORTED:-}" "$PASSPHRASE" GPG
           check_key krameff-syver-key-rsa.asc "${IMPORTED_RSA:-}" "$PASSPHRASE_RSA" GPG_RSA
+
+      # goreleaser calls the ML-DSA signer by name, so it is built here from
+      # this tree, with the toolchain that builds the release binaries, and
+      # put on PATH for the steps that follow.
+      - name: Build the ML-DSA signer
+        run: |
+          set -euo pipefail
+          go build -trimpath -o "$RUNNER_TEMP/mldsasign/mldsasign" ./internal/cmd/mldsasign
+          echo "$RUNNER_TEMP/mldsasign" >> "$GITHUB_PATH"
+
+      # Fail before the build, with the reason named, if the key in the
+      # secret is not the one published in krameff-syver-key-mldsa.pem, or if
+      # a signature made the way goreleaser makes it does not verify with
+      # OpenSSL the way users verify it.
+      - name: Verify the ML-DSA key is the project signing key
+        env:
+          MLDSA_PRIVATE_KEY: ${{ secrets.MLDSA_PRIVATE_KEY }}
+        run: |
+          set -euo pipefail
+          printf '%s' "$MLDSA_PRIVATE_KEY" | mldsasign check krameff-syver-key-mldsa.pem
+          probe="$(mktemp -d)"
+          echo probe > "$probe/f"
+          printf '%s' "$MLDSA_PRIVATE_KEY" | mldsasign sign -o "$probe/f.mldsa.sig" "$probe/f"
+          openssl version
+          openssl pkeyutl -verify -pubin -inkey krameff-syver-key-mldsa.pem -rawin -in "$probe/f" -sigfile "$probe/f.mldsa.sig"
 
       # goreleaser's `sboms:` block shells out to syft and does not ship it.
       # This step sits BEFORE the release for the same reason the GPG probe
@@ -255,11 +273,30 @@ jobs:
           command -v syft
           syft --version
 
+      # The -fips binaries' module is pinned in ci/lib/fips140.sh, with the
+      # oldest Go that carries its final iteration. Checked here, before the
+      # build: goreleaser would link whatever iteration this Go ships.
+      - name: Read the pinned Go Cryptographic Module
+        id: fips140
+        run: |
+          set -euo pipefail
+          . ci/lib/fips140.sh
+          gover="$(go env GOVERSION)"
+          if ! fips140_go_at_least "${gover}" "${SYVER_GOFIPS140_MIN_GO}"; then
+            echo "::error::${gover} is below ${SYVER_GOFIPS140_MIN_GO}, the oldest Go with the final Go Cryptographic Module ${SYVER_GOFIPS140} (ci/lib/fips140.sh)"
+            exit 1
+          fi
+          echo "gofips140=${SYVER_GOFIPS140}" >> "$GITHUB_OUTPUT"
+
       # An exact release, because this binary runs with the signing keys
       # loaded. goreleaser's GitHub releases are immutable, so the version
       # fixes the content. Dependabot updates `uses:` lines, not this input,
       # so bump it deliberately, and keep docker-syver.yaml on the same
       # version.
+      #
+      # goreleaser hands its whole environment to every program it runs
+      # (gpg, mldsasign, syft, go), so the RSA passphrase and the ML-DSA key
+      # below are visible to each of them.
       - name: Run GoReleaser
         uses: goreleaser/goreleaser-action@v7.3.0
         with:
@@ -269,7 +306,23 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GITHUB_REPOSITORY_OWNER: ${{ github.repository_owner }}
-          GPG_FINGERPRINT: ${{ steps.import_gpg.outputs.fingerprint }}
-          GPG_PASSPHRASE: ${{ secrets.GPG_PASSPHRASE }}
           GPG_RSA_FINGERPRINT: ${{ steps.import_gpg_rsa.outputs.fingerprint }}
           GPG_RSA_PASSPHRASE: ${{ secrets.GPG_RSA_PASSPHRASE }}
+          MLDSA_PRIVATE_KEY: ${{ secrets.MLDSA_PRIVATE_KEY }}
+          SYVER_GOFIPS140: ${{ steps.fips140.outputs.gofips140 }}
+
+      # Every ML-DSA signature goreleaser wrote verifies with OpenSSL the way
+      # users verify it, and every file signed with RSA is signed with
+      # ML-DSA too.
+      - name: Verify the published ML-DSA signatures
+        run: |
+          set -euo pipefail
+          n=0
+          for rsa in dist/*.rsa.sig; do
+            f="${rsa%.rsa.sig}"
+            [ -f "$f.mldsa.sig" ] || { echo "::error::$f has no .mldsa.sig"; exit 1; }
+            openssl pkeyutl -verify -pubin -inkey krameff-syver-key-mldsa.pem -rawin -in "$f" -sigfile "$f.mldsa.sig"
+            n=$((n + 1))
+          done
+          [ "$n" -gt 1 ] || { echo "::error::found $n signed files; want the checksum file and the SBOMs"; exit 1; }
+          echo "verified $n ML-DSA signatures"

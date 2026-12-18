@@ -1,0 +1,11 @@
+# example-manager: rpm
+# example-installed: bash 5.1.8-9.el9
+# example-expect: pass
+# --8<-- [start:spec]
+syver-version: 0.24.0
+package:
+  bash:
+    installed: true
+    versions:
+      version-constraint: ">= 5.1 < 6"
+# --8<-- [end:spec]

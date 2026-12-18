@@ -49,6 +49,18 @@ type System struct {
 	inventory           map[string][]string
 	inventoryErr        error
 	inventoryOnce       sync.Once
+
+	// NewPackageVersionScheme returns how this host's package manager orders
+	// versions, for package: version-constraint. New sets it to the scheme of
+	// the manager NewPackage was chosen for, built once per System; see
+	// PackageVersionScheme.
+	NewPackageVersionScheme func() (PackageVersionScheme, error)
+	// packageManager is the manager New resolved: rpm, dpkg, apk, pacman,
+	// brew, or "" when there is none.
+	packageManager string
+	// homebrew finds, once, the Homebrew installation the brew backend
+	// reads. Set only when packageManager is brew.
+	homebrew func() (*homebrew, error)
 }
 
 func (s *System) Ports() (map[string][]net.ConnectionStat, error) {
@@ -90,62 +102,94 @@ func New(packageManager string) *System {
 	}
 
 	sys.detectService()
-	sys.detectPackage(packageManager)
+	sys.setPackageManager(resolvePackageManagerName(packageManager, DetectPackageManager))
 	sys.NewPackageInventory = func(ctx context.Context) (PackageInventory, error) {
 		manager, err := resolvePackageInventory(packageManager, DetectPackageManager, runtime.GOOS)
 		if err != nil {
 			return nil, err
 		}
-		return newPackageInventory(ctx, manager), nil
+		return newPackageInventory(ctx, manager)
 	}
 
 	return sys
 }
 
-// detectPackage adds the correct package creation function to a System struct
-func (sys *System) detectPackage(p string) {
-	sys.NewPackage = resolveNewPackage(p, DetectPackageManager, runtime.GOOS)
+// setPackageManager points the package backend and the version ordering at
+// manager, a name resolvePackageManagerName returned. Both come from this one
+// name, so versions are always ordered by the manager that reported them.
+func (sys *System) setPackageManager(manager string) {
+	sys.packageManager = manager
+	sys.NewPackage = packageConstructor(manager)
+	sys.homebrew = nil
+	if manager == "brew" {
+		sys.homebrew = sync.OnceValues(func() (*homebrew, error) {
+			return locateHomebrew(osBrewFS{}, runtime.GOOS, runtime.GOARCH)
+		})
+	}
+	sys.NewPackageVersionScheme = sync.OnceValues(func() (PackageVersionScheme, error) {
+		switch manager {
+		case "":
+			return nil, ErrNoPackageManager
+		case "brew":
+			return brewScheme{}, nil
+		}
+		return newToolScheme(manager), nil
+	})
 }
 
-// resolveNewPackage decides which Package constructor detectPackage assigns.
-// The decision is split out as a pure function -- goos is a parameter rather
-// than a direct read of runtime.GOOS, and detect is a callback rather than a
-// direct call to DetectPackageManager -- so the Windows branch below is
-// table-testable from Linux (see system/system_test.go).
+// PackageManager names the package manager this System's package: checks
+// use: rpm, dpkg, apk, pacman or brew, or "" when none was detected or given.
+func (sys *System) PackageManager() string { return sys.packageManager }
+
+// PackageVersionScheme returns how this host's package manager orders
+// versions. It is the same scheme every time it is called on one System, so
+// its tool is looked up once and each pair compared once. With no package
+// manager it is ErrNoPackageManager.
+func (sys *System) PackageVersionScheme() (PackageVersionScheme, error) {
+	if sys.NewPackageVersionScheme == nil {
+		return nil, errPackageVersionSchemeNotConfigured
+	}
+	return sys.NewPackageVersionScheme()
+}
+
+// resolvePackageManagerName decides which package manager package: checks
+// use. It is pure: detect is a callback rather than a direct call to
+// DetectPackageManager, so every branch is table-testable on any OS (see
+// system/system_test.go).
 //
-// explicit is the --package flag value; detect is consulted only when
-// explicit is not one of the four supported managers, matching the original
-// (pre-Windows-fix) behaviour exactly. That ordering also satisfies the
-// requirement that an explicit --package flag is never overridden by GOOS:
-// "--package rpm" resolves to NewRpmPackage before goos is even considered.
-func resolveNewPackage(explicit string, detect func() string, goos string) func(context.Context, string, *System, util2.Config) Package {
-	p := explicit
-	if p != "dpkg" && p != "apk" && p != "pacman" && p != "rpm" {
-		p = detect()
+// explicit is the --package flag value and wins whenever it is one of
+// PackageManagers(), on every OS; detect is consulted only when it is not.
+// (brew anywhere but macOS is refused by the CLI first, and by the brew
+// backend itself.) When nothing is detected the answer is "", which
+// packageConstructor maps to NullPackage on every OS: a package: check then
+// fails saying so, rather than asking an absent rpm and reading its silence
+// as "not installed".
+func resolvePackageManagerName(explicit string, detect func() string) string {
+	if IsPackageManager(explicit) {
+		return explicit
 	}
-	switch p {
-	case "dpkg":
-		return NewDebPackage
-	case "apk":
-		return NewAlpinePackage
-	case "pacman":
-		return NewPacmanPackage
-	case "rpm":
-		return NewRpmPackage
+	if m := detect(); IsPackageManager(m) {
+		return m
 	}
-	// p is empty: nothing was detected (and no supported value was passed
-	// explicitly either). On Windows there is no dpkg/apk/pacman/rpm to run
-	// against -- package_rpm.go's setup() comment explains why a missing
-	// package-manager binary silently means "not installed" on every other
-	// GOOS, and on Windows rpm is *always* missing, so falling through to it
-	// here would mean every `installed: false` assertion passes having
-	// checked nothing. Route to NullPackage instead, so the check errors
-	// with ErrNullPackage rather than silently answering false. On every
-	// other GOOS this preserves the pre-existing default of RpmPackage.
-	if goos == "windows" {
-		return NewNullPackage
+	return ""
+}
+
+// packageConstructors maps each manager name to its package backend.
+var packageConstructors = map[string]func(context.Context, string, *System, util2.Config) Package{
+	"dpkg":   NewDebPackage,
+	"apk":    NewAlpinePackage,
+	"pacman": NewPacmanPackage,
+	"rpm":    NewRpmPackage,
+	"brew":   NewBrewPackage,
+}
+
+// packageConstructor returns the backend for a resolved manager name, and
+// NullPackage for "" or any name without a backend.
+func packageConstructor(manager string) func(context.Context, string, *System, util2.Config) Package {
+	if f, ok := packageConstructors[manager]; ok {
+		return f
 	}
-	return NewRpmPackage
+	return NewNullPackage
 }
 
 // detectService adds the correct service creation function to a System struct
@@ -166,9 +210,27 @@ func (sys *System) detectService() {
 	}
 }
 
-// SupportedPackageManagers is a list of package managers we support
+// SupportedPackageManagers lists the Linux package managers: the ones
+// pkg-baseline and the package inventory accept. See PackageManagers for every
+// --package value.
 func SupportedPackageManagers() []string {
 	return []string{"apk", "dpkg", "pacman", "rpm"}
+}
+
+// PackageManagers lists every value --package accepts: the Linux package
+// managers and brew, which is macOS only.
+func PackageManagers() []string {
+	return []string{"apk", "brew", "dpkg", "pacman", "rpm"}
+}
+
+// IsPackageManager reports whether p is one of PackageManagers().
+func IsPackageManager(p string) bool {
+	for _, m := range PackageManagers() {
+		if m == p {
+			return true
+		}
+	}
+	return false
 }
 
 // IsSupportedPackageManager determines if p is a supported package manager
@@ -190,11 +252,12 @@ func IsSupportedPackageManager(p string) bool {
 type detector struct {
 	root       string
 	goos       string
+	goarch     string
 	hasCommand func(string) bool
 }
 
 func hostDetector() detector {
-	return detector{root: "", goos: runtime.GOOS, hasCommand: HasCommand}
+	return detector{root: "", goos: runtime.GOOS, goarch: runtime.GOARCH, hasCommand: HasCommand}
 }
 
 func (d detector) readFile(name string) ([]byte, error) {
@@ -209,12 +272,23 @@ func (d detector) exists(name string) bool {
 // DetectPackageManager attempts to detect whether or not the system is using
 // "dpkg", "rpm", "apk", or "pacman" package managers. It first attempts to
 // detect the distro. If that fails, it falls back to finding package manager
-// executables. If that fails, it returns the empty string.
+// executables. If that fails, it returns the empty string. On macOS it is
+// "brew" when a Homebrew installation is found, and otherwise "".
 func DetectPackageManager() string {
 	return hostDetector().packageManager()
 }
 
 func (d detector) packageManager() string {
+	if d.goos == "darwin" {
+		// Homebrew, found by its directories, and nothing else. A dpkg or rpm
+		// on PATH on a Mac is a Homebrew formula with an empty database: it
+		// must not become the package manager, and the answer must not depend
+		// on whose PATH runs Syver.
+		if _, ok := findHomebrew(osBrewFS{root: d.root}, d.goarch); ok {
+			return "brew"
+		}
+		return ""
+	}
 	switch d.distro() {
 	case "ubuntu":
 		return "dpkg"

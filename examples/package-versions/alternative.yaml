@@ -1,0 +1,10 @@
+# example-manager: dpkg
+# example-installed: openssl 3.0.13-0ubuntu3.4
+# example-expect: pass
+# --8<-- [start:spec]
+package:
+  openssl:
+    installed: true
+    versions:
+      version-constraint: ">= 1.1.1w < 3.0 || >= 3.0.13"
+# --8<-- [end:spec]

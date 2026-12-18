@@ -149,9 +149,9 @@ This matrix attempts to track parity across platforms.
 |                     | filesystem          | {{ fully_supported }}   | {{ not_implemented }}  | {{ fully_supported }}   |
 |                     | usage               | {{ fully_supported }}   | {{ not_implemented }}  | {{ fully_supported }}   |
 | **matching**        |                     | {{ fully_supported }}   | {{ no_data }}          | {{ no_data }}           |
-| **package**         |                     | {{ fully_supported }}   | {{ not_implemented }}  | {{ not_implemented }}   |
-|                     | installed           | {{ fully_supported }}   | {{ not_implemented }}  | {{ not_implemented }}   |
-|                     | versions            | {{ fully_supported }}   | {{ not_implemented }}  | {{ not_implemented }}   |
+| **package**         |                     | {{ fully_supported }}   | {{ work_partially }}   | {{ not_implemented }}   |
+|                     | installed           | {{ fully_supported }}   | {{ work_partially }}   | {{ not_implemented }}   |
+|                     | versions            | {{ fully_supported }}   | {{ work_partially }}   | {{ not_implemented }}   |
 | **pkg-baseline**    |                     | {{ fully_supported }}   | {{ n_a }}              | {{ n_a }}               |
 |                     | installed           | {{ fully_supported }}   | {{ n_a }}              | {{ n_a }}               |
 |                     | ignore              | {{ fully_supported }}   | {{ n_a }}              | {{ n_a }}               |
@@ -183,6 +183,11 @@ This matrix attempts to track parity across platforms.
 |                     | groups              | {{ fully_supported }}   | {{ not_implemented }}  | {{ work_partially }}    |
 |                     | home                | {{ fully_supported }}   | {{ not_implemented }}  | {{ work_partially }}    |
 |                     | shell               | {{ fully_supported }}   | {{ not_implemented }}  | {{ n_a }}               |
+
+**`package:` on macOS reads Homebrew only** (Syver 0.24.0 or later): formulae
+and casks it installed. Software installed another way reads as not installed,
+and `version-constraint` orders only versions made of digits and dots with an
+optional `_<revision>`. See [Homebrew (macOS)](package-versions.md#homebrew-macos).
 
 **`user:` `groups:` on Windows** lists the local groups the account belongs to,
 plus its primary group, without a domain prefix. Other domain groups and logon
@@ -218,6 +223,19 @@ an empty result, which it did before 0.12.0. See
 On Windows, `process:` names must include the `.exe` suffix (e.g.
 `process: httpd.exe:`, not `process: httpd:`) -- Windows process names as
 reported by the OS always carry it, unlike Linux/macOS.
+
+### Linux and macOS: behaviour changes in 0.24.0
+
+* `package:` on a host where no package manager is detected (a Linux host
+  with no recognised distribution and none of rpm, dpkg, apk or pacman found,
+  or a Mac without Homebrew, and no `--package`) now fails every check with
+  `could not detect Package type on this system, please use --package flag to
+  explicitly set it`. Earlier releases reported every package as not
+  installed there, so `installed: false` passed without checking anything. See
+  [When no package manager is detected](package-versions.md#when-no-package-manager-is-detected).
+* `package:` on a Mac with Homebrew checks Homebrew's formulae and casks.
+  Earlier releases reported every package there as not installed. A `dpkg` or
+  `rpm` that Homebrew installed is no longer taken for the package manager.
 
 ### Windows: behaviour changes since 0.11.0
 
@@ -336,6 +354,36 @@ make "test-int-serve-darwin-amd64"
 ```bash
 make "test-int-serve-windows-amd64"
 ```
+
+## Host identity
+
+How each platform works out the `host` block of `json`, `structured` and
+`junit` output. [Host identity](host-identity.md) explains the fields and how
+to set them.
+
+| | Linux | macOS | Windows |
+| :-- | :-- | :-- | :-- |
+| id sources, in order | `--host-id`; `/etc/machine-id`, then `/var/lib/dbus/machine-id`; the DMI system UUID (root only, never in a container); the host name | `--host-id`; the platform UUID (`IOPlatformUUID`); the host name | `--host-id`; `MachineGuid`; the SMBIOS system UUID (any user, never in a container); the host name |
+| Network interfaces counted | hardware-backed: wired always, wireless only with a globally administered address | `en*` with a globally administered address, except the Apple T2 chip's internal interface | hardware interfaces: wired always, Wi-Fi only with a globally administered address |
+| Container detection | `/.dockerenv`, `/run/.containerenv`, a `container` environment variable, `KUBERNETES_SERVICE_HOST`, or a container runtime's cgroup v1 path | never: a Linux container on a Mac reports as Linux | the `ContainerType` registry value |
+| Same id as root and as another user | yes when the host has a machine-id; otherwise root uses the DMI UUID and other users the host name | yes | yes |
+| How it is tested | the rules run as unit tests on every platform against a test file tree | unit tests, and a test on the `macos-latest` CI runner that reads the real platform UUID | unit tests, and a test on the `windows-latest` CI runner that reads the real `MachineGuid` and network adapters |
+
+On other operating systems the id is `--host-id` or the host name, and the
+fingerprint uses the host name only.
+
+## FIPS 140-3
+
+Which platforms have a published `-fips` binary, and whether
+`GODEBUG=fips140=on` turns FIPS 140-3 mode on for a binary running there. See
+[FIPS 140-3](fips.md) for both.
+
+<!-- example: fips-platforms-table -->
+| OS | `-fips` binary published | `GODEBUG=fips140=on` turns the mode on |
+| :-- | :-- | :-- |
+| Linux | yes, amd64 and arm64 | yes |
+| macOS | no, [build your own](fips.md#building-your-own) | yes |
+| Windows | yes, amd64 | yes |
 
 ## Contributing
 

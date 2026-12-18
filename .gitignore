@@ -10,12 +10,17 @@
 /vendor/
 /integration-tests/**/syver-linux-386
 /integration-tests/**/syver-linux-amd64
+/integration-tests/**/system-vercmp.test
 
 # Local testing and development files, not committed.
 tmp/
 # Keys, certificates and env files, so a test pair or a secret is never added.
 *.key
 *.pem
+# Except the published ML-DSA public key, and the throwaway test keys of
+# mldsasign's tests.
+!/krameff-syver-key-mldsa.pem
+!/internal/cmd/mldsasign/testdata/*.pem
 *.crt
 *.p12
 *.pfx

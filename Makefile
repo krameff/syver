@@ -17,7 +17,8 @@ DOCS_DEPS := $(VENV)/.docs.dependencies
 	rockylinux9 almalinux10 jammy alpine3 arch \
 	dgoss-sha256 dcgoss-sha256 kgoss-sha256 dsyver-sha256 dcsyver-sha256 \
 	ksyver-sha256 sbxsyver-sha256 lint-yaml lint-markdown test-discovery-e2e \
-	test-depends-on-e2e test-dcsyver-e2e test-security check pre-commit pre-push \
+	test-depends-on-e2e test-dcsyver-e2e test-host-identity-e2e test-security \
+	check pre-commit pre-push \
 	docs/setup docs/serve docs fuzz
 
 all: test-short-all test-int-all dgoss-sha256 dcgoss-sha256 kgoss-sha256 dsyver-sha256 dcsyver-sha256 ksyver-sha256 sbxsyver-sha256
@@ -116,6 +117,12 @@ test-int-serve-%: release/syver-%
 release/syver-%: $(GO_FILES)
 	./ci/release-build.sh -p $* -v $(or $(RELEASE_TAG),$(shell ./ci/version.sh 2>/dev/null),0.0.0)
 
+# The system package's tests as one static linux/amd64 binary, so the
+# integration images can run the package version comparer's vectors against
+# their own rpm, dpkg, apk or vercmp (integration-tests/test.sh).
+release/system-vercmp.test: $(GO_FILES)
+	CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go test -c -o $@ ./system
+
 release:
 	$(MAKE) clean
 	$(MAKE) build
@@ -153,23 +160,23 @@ test-int-windows-all: test-int-validate-windows-amd64 test-int-serve-windows-amd
 test-int-all: test-int-64
 
 .PHONY: rockylinux9
-rockylinux9: release/syver-linux-amd64
+rockylinux9: release/syver-linux-amd64 release/system-vercmp.test
 	$(info INFO: Starting build $@)
 	cd integration-tests/ && ./test.sh rockylinux9 amd64
 .PHONY: almalinux10
-almalinux10: release/syver-linux-amd64
+almalinux10: release/syver-linux-amd64 release/system-vercmp.test
 	$(info INFO: Starting build $@)
 	cd integration-tests/ && ./test.sh almalinux10 amd64
 .PHONY: jammy
-jammy: release/syver-linux-amd64
+jammy: release/syver-linux-amd64 release/system-vercmp.test
 	$(info INFO: Starting build $@)
 	cd integration-tests/ && ./test.sh jammy amd64
 .PHONY: alpine3
-alpine3: release/syver-linux-amd64
+alpine3: release/syver-linux-amd64 release/system-vercmp.test
 	$(info INFO: Starting build $@)
 	cd integration-tests/ && ./test.sh alpine3 amd64
 .PHONY: arch
-arch: release/syver-linux-amd64
+arch: release/syver-linux-amd64 release/system-vercmp.test
 	$(info INFO: Starting build $@)
 	cd integration-tests/ && ./test.sh arch amd64
 
@@ -221,6 +228,25 @@ test-depends-on-e2e:
 test-dcsyver-e2e:
 	$(info INFO: Starting $@)
 	./ci/dcsyver-e2e.sh
+
+.PHONY: test-host-identity-e2e
+# Runs every `<!-- example: e2e:NAME -->` block of the host identity docs against
+# a binary built from this tree. Not in `check`: it needs Docker (it prints a
+# SKIP line and exits 0 without, which is not a pass) and network for a package
+# install and the 0.23.0 release download; host-gate.sh runs it and requires its
+# ok line.
+test-host-identity-e2e:
+	$(info INFO: Starting $@)
+	./ci/host-identity-e2e.sh
+
+.PHONY: test-fips-e2e
+# Runs every `<!-- example: e2e:fips-* -->` block in the docs against an
+# ordinary and a -fips binary built from this tree. Not in `check`: it needs
+# network (a release download and the Go module proxy) and Docker for one
+# example, which it skips without; host-gate.sh runs it and requires its ok line.
+test-fips-e2e:
+	$(info INFO: Starting $@)
+	./ci/fips-e2e.sh
 
 .PHONY: test-security
 test-security:

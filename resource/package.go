@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 
+	"github.com/krameff/syver/matchers"
 	"github.com/krameff/syver/system"
 	"github.com/krameff/syver/util"
 )
@@ -22,6 +23,11 @@ type Package struct {
 const (
 	PackageResourceKey  = "package"
 	PackageResourceName = "Package"
+
+	// homebrewSince is the first release with the Homebrew backend. An older
+	// release ignores --package brew and detects a package manager instead,
+	// so `syver add package` on a Mac raises the file's syver-version: to it.
+	homebrewSince = "0.24.0"
 )
 
 func init() {
@@ -39,6 +45,12 @@ func init() {
 			return r, nil
 		},
 		AutoAdd: &AutoAddSpec{Order: 3},
+		SinceFor: func(sys *system.System) string {
+			if sys.PackageManager() == "brew" {
+				return homebrewSince
+			}
+			return ""
+		},
 	})
 }
 
@@ -72,9 +84,94 @@ func (p *Package) Validate(ctx context.Context, sys *system.System) []TestResult
 		skip = true
 	}
 	if isSetWarnEmpty(p.Versions, fmt.Sprintf("%s: package.versions", p.ID()), p.Skip) {
-		results = append(results, ValidateValue(p, "version", p.Versions, sysPkg.Versions, skip))
+		expected, actual := p.Versions, sysPkg.Versions
+		if !skip && hasVersionConstraint(p.Versions) {
+			bound, err := bindVersionConstraints(ctx, sys, p.GetName(), p.Versions)
+			if err != nil {
+				actual = func() ([]string, error) { return nil, err }
+			}
+			expected = bound
+		}
+		results = append(results, ValidateValue(p, "version", expected, actual, skip))
 	}
 	return results
+}
+
+// versionConstraintKey is the matcher that orders package versions. It is
+// valid only in a package: check's versions:, where bindVersionConstraints
+// replaces it with a matcher bound to the host's package manager; anywhere
+// else matcherToGomegaMatcher reports it.
+const versionConstraintKey = "version-constraint"
+
+// hasVersionConstraint reports whether a versions: matcher tree uses
+// version-constraint at any depth.
+func hasVersionConstraint(tree any) bool {
+	switch t := tree.(type) {
+	case map[string]any:
+		for k, v := range t {
+			if k == versionConstraintKey || hasVersionConstraint(v) {
+				return true
+			}
+		}
+	case []any:
+		for _, v := range t {
+			if hasVersionConstraint(v) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// bindVersionConstraints returns a copy of a versions: matcher tree with each
+// {version-constraint: "<string>"} replaced by a matcher that orders the
+// package's installed versions with this host's package manager, under ctx.
+// The tree itself is never modified: one Package is validated again on every
+// retry and every serve sweep, each time with that run's System. Any other use
+// of the key (a non-string value, or beside another key) is left for
+// matcherToGomegaMatcher to report.
+//
+// The error is the System's when it has no package manager to order with, or
+// the first constraint in the tree that does not parse or names a version
+// this package manager does not accept. Either fails the whole check, so an
+// invalid constraint cannot hide in a branch that is never evaluated.
+func bindVersionConstraints(ctx context.Context, sys *system.System, pkgName string, tree any) (any, error) {
+	scheme, err := sys.PackageVersionScheme()
+	if err != nil {
+		return nil, err
+	}
+	ord := system.NewConstraintOrdering(ctx, scheme, pkgName)
+	var firstErr error
+	var bind func(any) any
+	bind = func(node any) any {
+		switch t := node.(type) {
+		case map[string]any:
+			if raw, ok := t[versionConstraintKey].(string); ok && len(t) == 1 {
+				m := matchers.BeVersionConstraint(raw, ord)
+				if e, ok := m.(interface{ Err() error }); ok && e.Err() != nil && firstErr == nil {
+					firstErr = e.Err()
+				}
+				return m
+			}
+			out := make(map[string]any, len(t))
+			for k, v := range t {
+				out[k] = bind(v)
+			}
+			return out
+		case []any:
+			out := make([]any, len(t))
+			for i, v := range t {
+				out[i] = bind(v)
+			}
+			return out
+		}
+		return node
+	}
+	bound := bind(tree)
+	if firstErr != nil {
+		return nil, firstErr
+	}
+	return bound, nil
 }
 
 func NewPackage(sysPackage system.Package, config util.Config) (*Package, error) {

@@ -22,7 +22,7 @@ GLOBAL OPTIONS:
    --syverfile string, --gossfile string, -g string             Syver file to read from / write to [$SYVER_FILE, $GOSS_FILE]
    --vars string [ --vars string ]                              json/yaml file containing variables for template. Can be specified multiple times. Later files override overlapping keys. [$SYVER_VARS, $GOSS_VARS]
    --vars-inline string                                         json/yaml string containing variables for template (overwrites vars) [$SYVER_VARS_INLINE, $GOSS_VARS_INLINE]
-   --package string                                             Package type to use [apk, dpkg, pacman, rpm]
+   --package string                                             Package type to use [apk, brew, dpkg, pacman, rpm]
    --help, -h                                                   show help
    --version, -v                                                print the version
 ```
@@ -38,18 +38,31 @@ GLOBAL OPTIONS:
 
 `syver --version` (or `-v`) prints three lines:
 
+<!-- example: e2e:fips-version-plain -->
 ```console
 $ syver --version
-syver version 0.22.0
+syver version 0.24.0
 Krameff Solutions Ltd
 fips140: mode=off module=none
 ```
 
-* Line 1 is the version. Scripts that read the version should read it from
-  this line; it always comes first.
+A `-fips` binary prints the same first two lines, and names its module on
+line 3:
+
+<!-- example: e2e:fips-version-fips -->
+```console
+$ ./syver-linux-amd64-fips --version
+syver version 0.24.0
+Krameff Solutions Ltd
+fips140: mode=on module=v1.26.0 module-id=v1.26.0-cd900eea
+```
+
+* Line 1 is the version, the same for an ordinary and a `-fips` binary of
+  one release. Scripts that read the version should read it from this line;
+  it always comes first.
 * Line 2 is unchanged from earlier releases.
-* Line 3 is the binary's [FIPS 140-3 state](installation.md#fips-140-3-mode),
-  as `key=value` pairs in a fixed order:
+* Line 3 is the binary's [FIPS 140-3 state](fips.md#reading-line-3), as
+  `key=value` pairs in a fixed order:
     * `mode`: `off`, `on` or `only`, the FIPS 140-3 mode syver is running in;
     * `module`: the frozen Go Cryptographic Module version the binary was
       built with (for example `v1.26.0`), or `none`;
@@ -127,14 +140,31 @@ difference: under `serve` the `-l` alias belongs to
     the argument (see [Windows](windows.md)).
 
 `--package <type>`
-:   The package type to check for.
+:   The package manager every `package:` check uses, and that orders versions
+    for [`version-constraint`](package-versions.md).
 
     Valid options are:
 
-    * `apk`
-    * `dpkg`
-    * `pacman`
-    * `rpm`
+    * `apk` (Alpine)
+    * `brew` (Homebrew, macOS only; Syver 0.24.0 or later)
+    * `dpkg` (Debian, Ubuntu)
+    * `pacman` (Arch Linux)
+    * `rpm` (RHEL and its relatives, Fedora, Amazon Linux, SUSE)
+
+    Without it, Syver detects the package manager: on Linux from the
+    distribution, then from which of `dpkg`, `rpm`, `apk` and `pacman` is on
+    `PATH`; on macOS, Homebrew when it is installed in `/opt/homebrew` or
+    `/usr/local`. When nothing is detected, every `package:` check fails with
+    `could not detect Package type on this system, please use --package flag
+    to explicitly set it` (Syver 0.24.0 or later; earlier releases reported
+    every package as not installed).
+
+    `brew` anywhere but macOS is a usage error, `brew is supported on macOS
+    only`. On a Mac without Homebrew, `--package brew` fails every `package:`
+    check with `--package brew: no Homebrew prefix found at /opt/homebrew or
+    /usr/local`. Any other value is ignored, and Syver detects instead; so does
+    a release before 0.24.0 given `brew`. See
+    [Choosing the package manager](package-versions.md#choosing-the-package-manager-package).
 
 ### Exit codes
 
@@ -240,13 +270,18 @@ was.
 | [`interface`](gossfile.md#interface)       | Validate the existence and values (es. the addresses) of a network interface                                                    |
 | [`kernel-param`](gossfile.md#kernel-param) | Validate kernel parameters (sysctl values)                                                                                      |
 | [`mount`](gossfile.md#mount)               | Validate the existence and options relative to a [mount](gossfile.md#mount) point                                               |
-| [`package`](gossfile.md#package)           | Validate the status of a [package](gossfile.md#package) using the package manager specified on the commandline with `--package` |
+| [`package`](gossfile.md#package)           | Validate the status of a [package](gossfile.md#package) with the host's package manager; Homebrew on macOS                      |
 | [`pkg-baseline`](gossfile.md#pkg-baseline) | Validate that a Linux host has exactly a recorded set of packages; see [`add pkg-baseline`](#add-pkg-baseline)                  |
 | [`port`](gossfile.md#port)                 | Validate the status of a local [port](gossfile.md#port), for example `80` or `udp:123`                                          |
 | [`process`](gossfile.md#process)           | Validate the status of a [process](gossfile.md#process)                                                                         |
 | [`registry`](gossfile.md#registry)         | Validate a Windows [registry](gossfile.md#registry) key or value. Windows only                                                  |
 | [`service`](gossfile.md#service)           | Validate if a [service](gossfile.md#service) is running and/or enabled at boot                                                  |
 | [`user`](gossfile.md#user)                 | Validate the existence and values of a [user](gossfile.md#user) on the system                                                   |
+
+`syver add package` on a Mac reads [Homebrew](package-versions.md#homebrew-macos)
+and sets `syver-version: 0.24.0` in the file if it is absent or lower, printing
+a line when it does, because an earlier release would read the file with
+another package manager.
 
 #### `add pkg-baseline`
 
@@ -309,7 +344,8 @@ written. A `{{` it records is written as `` {{`{{`}} ``, as by [`add`](#add).
 Will automatically add the following matching resources:
 * `file` - only if argument contains `/`
 * `group`
-* `package`
+* `package` - not on a host where no package manager is detected; on a Mac, a
+  Homebrew alias is left out with a warning naming the formula
 * `port`
 * `process` - Also adding any ports it's listening to (if run as root)
 * `service`
@@ -500,6 +536,19 @@ directory can hold it for about 105 seconds.
     is accepted without a warning, because a request's `Accept` header can select
     a different format that uses it.
 
+    `serve` writes no `host` or `run` block unless it is given `-o include_host`.
+    With it, `json`, `structured` and `junit` responses carry both, and
+    `-o exclude_host` as well leaves only the `run` block. The response then
+    also tells anyone who can reach the endpoint the host name, the host's id,
+    the labels, the Syver version and the spec's path; see
+    [Host identity and `serve`](host-identity.md#host-identity-and-serve).
+
+`--host-id <id>`, `--label <key=value>`
+:   As for [validate](#validate), for the `host` block `-o include_host` writes.
+    An invalid value is refused even without `-o include_host`, but a valid one
+    has no effect without it.
+    Environment variables: `SYVER_HOST_ID` and `SYVER_LABELS` (no `GOSS_*` names).
+
 `--listen-addr [ip]:port`, `-l [ip]:port`
 :   Address to listen on (default: `:8080`)
 
@@ -608,13 +657,15 @@ stdout is a terminal.
       JSON cannot hold, an infinity or not-a-number (`.inf`, `.nan`), is written as the
       string `"+Inf"`, `"-Inf"` or `"NaN"`, and a map key that is not text (`1`, `true`) as
       its text form (`"1"`, `"true"`). A result that still cannot be written appears as a
-      failed entry naming the check and the reason
+      failed entry naming the check and the reason. Also carries a `host` and a `run`
+      block; see [Host identity](host-identity.md)
     - `structured` - Like `json`, but each result also carries a human-readable
       `summary-line` and `summary-line-compact`, and the document gains a
       `summary` object (`test-count`, `failed-count`, `total-duration`) plus a
       top-level `summary-line`. Useful when the same output has to be both
       machine-parsed and read by a person. Supports the `pretty` and `sort`
-      format options
+      format options. Also carries a `host` and a `run` block; see
+      [Host identity](host-identity.md)
     - `junit` - JUnit XML. A test whose resource has a `meta:` block carries it as a
       `<properties>` element inside its `<testcase>`, one `<property>` per value, in sorted
       key order. Nested maps flatten to dotted names (`owner.team`) and lists to indexed
@@ -628,7 +679,9 @@ stdout is a terminal.
       parsers that validate strictly against the Ant JUnit schema, which allows
       `<properties>` only under `<testsuite>`, reject them, and some CI systems (GitLab
       among them) accept the file but ignore the properties. `json` and `structured`
-      carry `meta:` unflattened
+      carry `meta:` unflattened. The host and run blocks are written as `syver.host.*` and
+      `syver.run.*` properties of the `<testsuite>`, before the first test case, and the
+      host name as its `hostname` attribute; see [Host identity](host-identity.md)
     - `nagios` - Nagios/Sensu compatible output /w exit code 2 for failures, and 3
       (UNKNOWN) when the spec cannot be read or another error stops the run
     - `rspecish` **(default)** - Similar to rspec output
@@ -651,6 +704,10 @@ stdout is a terminal.
       `rspecish` and `tap` output, and to the `summary-line` and `summary-line-compact` strings
       of `json` and `structured` output. Those two formats still carry the raw value in each
       result's `matcher-result.untransformed-value` field
+    - `exclude_host` - Leaves the `host` block out; the `run` block is still written. Applies to
+      `json`, `structured` and `junit` output. See [Host identity](host-identity.md#leaving-the-host-block-out)
+    - `include_host` - Applies to [`serve`](#serve) only, which writes no host or run block without
+      it. `validate` writes them by default, so here it changes nothing and logs a `WARN` line
 
     An option name that no format knows logs a warning naming the option and listing
     the valid ones; the run continues. Each option is reported once per run, however
@@ -660,6 +717,20 @@ stdout is a terminal.
 
 The [global `--log-level`](#global-options) can also be given after `validate`,
 as in `syver validate -L DEBUG`.
+
+`--host-id <id>`
+:   The id written in the `host` block of `json`, `structured` and `junit` output,
+    instead of the one worked out from the machine: 1 to 253 characters from
+    `A-Z a-z 0-9 . _ : @ / -`. An invalid value is a usage error (exit 2).
+    Environment variable: `SYVER_HOST_ID` (no `GOSS_*` name). See
+    [Setting the id](host-identity.md#setting-the-id).
+
+`--label <key=value>`
+:   A label for the `host` block of `json`, `structured` and `junit` output. Give it
+    once per label, or separate labels with commas, so a value cannot contain a comma.
+    An invalid label is a usage error (exit 2). Environment variable: `SYVER_LABELS`,
+    which `--label` replaces as a whole (no `GOSS_*` name). See
+    [Labels](host-identity.md#labels).
 
 `--max-concurrent <num>`
 :   Max number of tests to run concurrently, at least 1. A lower value is
@@ -795,6 +866,8 @@ command line flag beats both variables. Variables added since the rename have a
 | `validate` | `--retry-timeout`, `-r` | `SYVER_RETRY_TIMEOUT` | `GOSS_RETRY_TIMEOUT` | `0s` (no retry) |
 | `validate` | `--max-concurrent` | `SYVER_MAX_CONCURRENT` | `GOSS_MAX_CONCURRENT` | `50` |
 | `validate` | `--discover` | `SYVER_DISCOVER` | `GOSS_DISCOVER` | unset |
+| `validate` | `--host-id` | `SYVER_HOST_ID` | none | worked out from the machine, see [Host identity](host-identity.md) |
+| `validate` | `--label` | `SYVER_LABELS` | none | unset |
 | `serve` | `--format`, `-f` | `SYVER_FMT` | `GOSS_FMT` | `rspecish` |
 | `serve` | `--format-options`, `-o` | `SYVER_FMT_OPTIONS` | `GOSS_FMT_OPTIONS` | unset |
 | `serve` | `--cache`, `-c` | `SYVER_CACHE` | `GOSS_CACHE` | `5s` |
@@ -805,6 +878,8 @@ command line flag beats both variables. Variables added since the rename have a
 | `serve` | `--tls-key` | `SYVER_TLS_KEY` | none | unset |
 | `serve` | `--max-concurrent` | `SYVER_MAX_CONCURRENT` | `GOSS_MAX_CONCURRENT` | `50` |
 | `serve` | `--discover` | `SYVER_DISCOVER` | `GOSS_DISCOVER` | unset |
+| `serve` | `--host-id` | `SYVER_HOST_ID` | none | worked out from the machine, see [Host identity](host-identity.md) |
+| `serve` | `--label` | `SYVER_LABELS` | none | unset |
 | `render` | `--debug`, `-d` | none | none | `false` |
 | `render` | `--discover` | `SYVER_DISCOVER` | `GOSS_DISCOVER` | unset |
 | `render` | `--no-discover` | none | none | `false` |

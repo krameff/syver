@@ -103,12 +103,15 @@ jobs:
           DOCKER_METADATA_ANNOTATIONS_LEVELS: index,manifest
 
       # The same exact goreleaser release as release.yaml; bump both together.
+      # `--id binaries`: the image takes the ordinary binaries only, so the
+      # -fips build (which needs SYVER_GOFIPS140, set only by release.yaml) is
+      # not run here.
       - name: Build syver binaries
         uses: goreleaser/goreleaser-action@v7.3.0
         with:
           distribution: goreleaser
           version: v2.20.3
-          args: build --clean --snapshot
+          args: build --clean --snapshot --id binaries
         env:
           GITHUB_REPOSITORY_OWNER: ${{ github.repository_owner }}
           # Repo history contains non-semver tags (e.g. v0.5.1_alpha), which

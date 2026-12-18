@@ -85,6 +85,14 @@ var helperIOGrace = 5 * time.Second
 // rather than inferred from the exit status: exec.CommandContext signals the
 // child, so a killed helper reports status -1 and reads as a genuine crash.
 func runHelperCommand(ctx context.Context, name string, arg ...string) (*util.Command, error) {
+	return runHelperCommandWith(ctx, nil, name, arg...)
+}
+
+// runHelperCommandWith is runHelperCommand with a hook that can set fields on
+// the command before it starts, such as its environment or MaxOutput. The
+// package version comparer is its one caller with a hook (package_tool.go);
+// every other helper keeps runHelperCommand's inherited environment.
+func runHelperCommandWith(ctx context.Context, prepare func(*util.Command), name string, arg ...string) (*util.Command, error) {
 	// Callers reach here from constructors that take a context, but the
 	// constructors are exported and a zero-value struct built outside the normal
 	// path has a nil one. context.WithTimeout panics on a nil parent, and nothing
@@ -129,6 +137,9 @@ func runHelperCommand(ctx context.Context, name string, arg ...string) (*util.Co
 	// here rather than left to be rediscovered. docs/gossfile.md tells users the
 	// same number.
 	cmd.Cmd.WaitDelay = helperIOGrace
+	if prepare != nil {
+		prepare(cmd)
+	}
 	cmd.Run()
 
 	if err := ctx.Err(); err != nil {
