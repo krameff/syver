@@ -15,6 +15,8 @@ import (
 // windowsCollector reads MachineGuid and ContainerType from the registry, the
 // SMBIOS system UUID from the firmware table, and which interfaces are
 // hardware-backed from GetIfEntry2Ex. Each is readable by a standard user.
+// How they combine is in windowsrules.go, untagged, so it is tested on every
+// OS.
 type windowsCollector struct{}
 
 func newCollector() collector { return windowsCollector{} }
@@ -31,33 +33,15 @@ const smbiosSizeCap = 1 << 20
 var procGetSystemFirmwareTable = windows.NewLazySystemDLL("kernel32.dll").NewProc("GetSystemFirmwareTable")
 
 func (windowsCollector) collect(context.Context) Signals {
-	p := defaultPortable()
-	var s Signals
-	s.Container = windowsContainer()
-
-	guid, reason := readMachineGUID()
-	if guid != "" {
-		s.MachineID, s.MachineIDSource = guid, SourceMachineGUID
-	} else {
-		s.skip(SourceMachineGUID, reason)
-	}
-
-	if s.MachineID == "" {
-		if s.Container {
-			s.skip(SourceDMIUUID, "in a container")
-		} else if u, reason := readSMBIOSUUID(); u != "" {
-			s.DMIUUID = u
-		} else {
-			s.skip(SourceDMIUUID, reason)
-		}
-	}
-
-	s.MACs, _, _ = windowsMACs(p)
-	if len(s.MACs) == 0 {
-		s.skip("mac", "no counted network interface")
-	}
-	s.hostnameSignal(p)
-	return s
+	return collectWindows(windowsSources{
+		container:   windowsContainer,
+		machineGUID: readMachineGUID,
+		smbiosUUID:  readSMBIOSUUID,
+		macs: func(p portable) []string {
+			macs, _, _ := windowsMACs(p)
+			return macs
+		},
+	}, defaultPortable())
 }
 
 // windowsContainer reports whether HKLM\SYSTEM\CurrentControlSet\Control has
@@ -75,49 +59,59 @@ func windowsContainer() bool {
 
 // readMachineGUID reads HKLM\SOFTWARE\Microsoft\Cryptography MachineGuid from
 // the 64-bit view, and validates it.
-func readMachineGUID() (string, string) {
+func readMachineGUID() (guid, reason string, failed bool) {
 	k, err := registry.OpenKey(registry.LOCAL_MACHINE, `SOFTWARE\Microsoft\Cryptography`, registry.QUERY_VALUE|registry.WOW64_64KEY)
 	if err != nil {
-		return "", registryReason(err)
+		reason, failed = registryReason(err)
+		return "", reason, failed
 	}
 	defer k.Close()
 	v, _, err := k.GetStringValue("MachineGuid")
 	if err != nil {
-		return "", registryReason(err)
+		reason, failed = registryReason(err)
+		return "", reason, failed
 	}
-	return validUUID(v)
+	guid, reason = validUUID(v)
+	return guid, reason, false
 }
 
-func registryReason(err error) string {
+// registryReason is the reason a registry read failed, and whether that is a
+// failure. Only a missing key or value is absence. Anything else (access
+// denied, a value of the wrong type, any other error) is a failure: the key
+// is readable by every user on a normal install.
+func registryReason(err error) (reason string, failed bool) {
 	switch {
 	case errors.Is(err, registry.ErrNotExist):
-		return "absent"
+		return reasonAbsent, false
 	case errors.Is(err, windows.ERROR_ACCESS_DENIED):
-		return "permission denied"
+		return reasonPermission, true
 	}
-	return "unreadable"
+	return reasonUnreadable, true
 }
 
 // readSMBIOSUUID reads the raw SMBIOS table through
 // GetSystemFirmwareTable('RSMB'): a size query, then a buffer of that size,
-// refusing a size over smbiosSizeCap; then the type 1 UUID, validated.
-func readSMBIOSUUID() (string, string) {
+// refusing a size over smbiosSizeCap; then the type 1 UUID, validated. The
+// call failing is a failure; a table it returns that holds no usable UUID is
+// absence.
+func readSMBIOSUUID() (uuid, reason string, failed bool) {
 	buf, err := firmwareTable()
 	if err != nil {
-		return "", "unreadable"
+		return "", reasonUnreadable, true
 	}
 	table, major, minor, err := parseRawSMBIOSData(buf)
 	if err != nil {
-		return "", "unreadable"
+		return "", "not a valid smbios table", false
 	}
 	u, err := parseSMBIOSType1UUID(table, major, minor)
 	if err != nil {
-		return "", "unreadable"
+		return "", "not a valid smbios table", false
 	}
 	if u == "" {
-		return "", "absent or placeholder value"
+		return "", "absent or placeholder value", false
 	}
-	return validUUID(u)
+	uuid, reason = validUUID(u)
+	return uuid, reason, false
 }
 
 func firmwareTable() ([]byte, error) {

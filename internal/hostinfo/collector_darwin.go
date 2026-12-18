@@ -10,8 +10,8 @@ import (
 )
 
 // darwinCollector reads the platform UUID from ioreg and counts the en*
-// interfaces with a globally administered address. macOS has no container
-// of its own: a Linux container on a Mac reports as Linux.
+// interfaces with a globally administered address. Everything but running
+// ioreg is in darwinrules.go, untagged, so it is tested on every OS.
 type darwinCollector struct{}
 
 func newCollector() collector { return darwinCollector{} }
@@ -19,34 +19,18 @@ func newCollector() collector { return darwinCollector{} }
 // ioregPath is run by absolute path, never through PATH.
 const ioregPath = "/usr/sbin/ioreg"
 
-// ioregTimeout and ioregOutputCap bound the one subprocess discovery runs.
-const (
-	ioregTimeout   = 2 * time.Second
-	ioregOutputCap = 1 << 20
-)
+// ioregOutputCap bounds the output kept from the one subprocess discovery
+// runs; ioregTimeout (darwinrules.go) bounds its time.
+const ioregOutputCap = 1 << 20
 
 func (darwinCollector) collect(ctx context.Context) Signals {
-	p := defaultPortable()
-	var s Signals
-	if u, err := readPlatformUUID(ctx); err == nil {
-		s.MachineID, s.MachineIDSource = u, SourcePlatformUUID
-	} else {
-		s.skip(SourcePlatformUUID, "unreadable")
-	}
-	s.MACs, _, _ = darwinMACs(p)
-	if len(s.MACs) == 0 {
-		s.skip("mac", "no counted network interface")
-	}
-	s.hostnameSignal(p)
-	return s
+	return collectDarwin(ctx, runIoreg, ioregTimeout, defaultPortable())
 }
 
-// readPlatformUUID runs `/usr/sbin/ioreg -rd1 -c IOPlatformExpertDevice`
-// with an empty environment, a 2 second timeout and at most 1 MiB of output
-// kept, stderr discarded, and parses IOPlatformUUID from it.
-func readPlatformUUID(ctx context.Context) (string, error) {
-	ctx, cancel := context.WithTimeout(ctx, ioregTimeout)
-	defer cancel()
+// runIoreg runs `/usr/sbin/ioreg -rd1 -c IOPlatformExpertDevice` under ctx
+// with an empty environment, keeping at most 1 MiB of its output, stderr
+// discarded.
+func runIoreg(ctx context.Context) (string, error) {
 	cmd := exec.CommandContext(ctx, ioregPath, "-rd1", "-c", "IOPlatformExpertDevice")
 	cmd.Env = []string{}
 	out := &cappedBuffer{max: ioregOutputCap}
@@ -55,7 +39,7 @@ func readPlatformUUID(ctx context.Context) (string, error) {
 	if err := cmd.Run(); err != nil {
 		return "", err
 	}
-	return parseIOPlatformUUID(out.String())
+	return out.String(), nil
 }
 
 // cappedBuffer keeps the first max bytes written and discards the rest, so a
@@ -74,22 +58,4 @@ func (c *cappedBuffer) Write(p []byte) (int, error) {
 		}
 	}
 	return len(p), nil
-}
-
-// darwinMACs returns the counted MACs, and the names of the interfaces
-// counted and skipped, for the live test's log.
-func darwinMACs(p portable) (macs, counted, skipped []string) {
-	ifs, err := p.interfaces()
-	if err != nil {
-		return nil, nil, nil
-	}
-	for _, ifc := range ifs {
-		if darwinCountsInterface(ifc.Name, ifc.HardwareAddr) {
-			macs = append(macs, ifc.HardwareAddr.String())
-			counted = append(counted, ifc.Name)
-		} else {
-			skipped = append(skipped, ifc.Name)
-		}
-	}
-	return macs, counted, skipped
 }

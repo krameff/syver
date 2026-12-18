@@ -328,6 +328,37 @@ rather than a real identifier:
   all `f`, and not `03000200-0400-0500-0006-000700080009`, a value some
   firmware ships unchanged on every machine.
 
+A source that is missing, empty or a placeholder is skipped quietly: that is
+the normal state of most containers, and of a host without systemd. A source
+that is there but cannot be read is skipped too, and Syver logs one warning for
+the run, at the default log level, naming the source, the reason and the
+`id-source` it used instead:
+
+```text
+[WARN] host identity: platform-uuid could not be read: ioreg timed out; id-source falls back to hostname, and fingerprint-signals has no machine-id
+```
+
+The id and the fingerprint of that run are not the host's usual ones, so
+whatever collects the output may count it as another host. The warning is
+logged when:
+
+* on Linux, `/etc/machine-id` or `/var/lib/dbus/machine-id` exists but cannot
+  be read, including when permission is denied, and no other machine-id was
+  read; or `/sys/class/dmi/id/product_uuid` gives an error other than
+  permission denied, when it was needed. Only root can read that file, so
+  permission denied there is normal and not warned about;
+* on Windows, reading `MachineGuid` fails for any reason other than the key or
+  value not existing; or reading the firmware table fails, when it was needed;
+* on macOS, `/usr/sbin/ioreg` times out, exits with an error or cannot be
+  started, twice. Syver allows it 5 seconds and runs it once more after a
+  failure; output that holds no valid platform UUID is not run again.
+
+With `--host-id` or `SYVER_HOST_ID` the id does not change, so the warning only
+says the fingerprint has no `machine-id`, and a firmware UUID that cannot be
+read is not warned about. Formats without a `host` block, `-o exclude_host`,
+and `serve` without `-o include_host` never look at the host, so they never log
+it.
+
 What each `id-source` means:
 
 | `id-source` | The id is | How stable it is |
@@ -440,7 +471,9 @@ These **do** change it:
 * adding, removing or replacing a network interface that counts;
 * the MAC address of an interface that counts changing;
 * a change of host name;
-* the operating system's machine identifier being regenerated;
+* the operating system's machine identifier being regenerated, or not being
+  readable on one run (Syver warns when that happens: see
+  [How the id is chosen](#how-the-id-is-chosen));
 * on a laptop, a Wi-Fi interface that shows its built-in address on one network
   and a private one on another;
 * on Windows, an adapter that is disabled, rather than unplugged, may no longer
@@ -820,7 +853,8 @@ Error: template: test:4: function "hostname" not defined
 | --- | --- | --- |
 | `id-source` is `hostname` where you expected `machine-id` | No readable machine-id: a container, a minimal image, or a host without systemd | [Create a machine-id](#a-host-with-no-machine-id), or set `SYVER_HOST_ID` |
 | Two hosts share an `id` | A cloned machine, or one image | [Clones, images and containers](#clones-images-and-containers) |
-| The `id` changes between runs | A new container each run without `SYVER_HOST_ID`; or root and another user on a host with no machine-id | [Containers](#containers), [A host with no machine-id](#a-host-with-no-machine-id) |
+| The `id` changes between runs | A new container each run without `SYVER_HOST_ID`; or root and another user on a host with no machine-id; or a run that logged `host identity: ... could not be read` | [Containers](#containers), [A host with no machine-id](#a-host-with-no-machine-id), the next row |
+| `[WARN] host identity: <source> could not be read: <reason>; id-source falls back to ...` | The OS identifier was there but reading it failed on this run: on macOS, `ioreg` timed out or failed twice, as can happen on a heavily loaded Mac; on Linux, a machine-id file that exists but cannot be read; on Windows, the registry read failed | One such run has a different `id` and fingerprint; later runs return to the usual ones. If it repeats, check what the reason names: the file's permissions, the registry key, or `ioreg -rd1 -c IOPlatformExpertDevice` run by hand. Or set `SYVER_HOST_ID` so the id does not depend on it |
 | The fingerprint changed | One of the changes in [The fingerprint](#the-fingerprint) | Check what changed on the host |
 | `hostname` is empty and Syver logs `the system host name "..." is not a valid host name; not used` | The host name breaks the host name rule | Fix the host name, or set `SYVER_HOST_ID` for the id |
 | `flag provided but not defined: -host-id` | Syver older than 0.24.0 | Upgrade, or leave the flag out |
@@ -850,10 +884,16 @@ The sources are `machine-id`, `dbus-machine-id` and `dmi-uuid` on Linux,
 `machine-guid` and `dmi-uuid` on Windows, `platform-uuid` on macOS, and `mac`
 and `hostname` everywhere. Reasons include `absent`, `permission denied`,
 `unreadable`, `empty`, `placeholder value`, `not 32 hexadecimal digits`,
-`not a UUID`, `absent or placeholder value`, `in a container`,
-`no counted network interface`, `not a valid host name`, `unavailable` and
-`not supported on this OS`. On Linux, a host with more than 1024 network
-interfaces also gets
+`not a UUID`, `absent or placeholder value`, `not a valid smbios table`,
+`in a container`, `no counted network interface`, `not a valid host name`,
+`unavailable` and `not supported on this OS`; on macOS also
+`ioreg timed out`, `ioreg exited with status N`,
+`ioreg was stopped by a signal`, `ioreg could not be run`, `interrupted` and
+`no valid uuid in the ioreg output`. A source whose read failed, rather than
+being absent, also gets the warning described in
+[How the id is chosen](#how-the-id-is-chosen), at the default log level, when
+the id or the fingerprint had to do without it. On Linux, a host with more than
+1024 network interfaces also gets
 `mac not used: sys/class/net has over 1024 entries; the rest were not read`.
 If reading the host fails unexpectedly, Syver carries on without any of these
 sources and logs `collector not used: internal error`. On a host where every

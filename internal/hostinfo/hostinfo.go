@@ -73,9 +73,11 @@ type Signals struct {
 	Container bool
 
 	// notes says, for each source tried and not used, why; Discover logs
-	// them at DEBUG. invalidHostname is the rejected system host name, for
-	// the one WARN.
+	// them at DEBUG. failures is the subset whose read failed, rather than
+	// finding nothing usable, for the fallback WARN. invalidHostname is the
+	// rejected system host name, for its WARN.
 	notes           []note
+	failures        []note
 	invalidHostname string
 }
 
@@ -84,8 +86,31 @@ type note struct {
 	source, reason string
 }
 
+// skip records a source that is absent or holds no usable value: no file, no
+// registry value, an empty or placeholder value, a container. That is a
+// steady state of the host (a container has no machine-id on every run), so
+// it is logged at DEBUG only.
 func (s *Signals) skip(source, reason string) {
 	s.notes = append(s.notes, note{source, reason})
+}
+
+// fail records a source whose read failed: an I/O or registry error, a
+// subprocess that timed out or exited non-zero. It is logged at DEBUG like
+// any source not used and, when the id or the fingerprint had to do without
+// it, once at WARN: the same host can read it on the next run and get a
+// different id.
+func (s *Signals) fail(source, reason string) {
+	s.skip(source, reason)
+	s.failures = append(s.failures, note{source, reason})
+}
+
+// notUsed records a source not used, as a failure when failed is set.
+func (s *Signals) notUsed(source, reason string, failed bool) {
+	if failed {
+		s.fail(source, reason)
+		return
+	}
+	s.skip(source, reason)
 }
 
 // collector gathers Signals for one OS. Each build-tagged file has one
@@ -157,19 +182,62 @@ func safeCollect(ctx context.Context, c collector) (s Signals) {
 var invalidHostnameWarned sync.Once
 
 // report logs the diagnostics: one WARN for an invalid system host name, once
-// per process, and one DEBUG line per source not used plus a summary. No line
-// carries an identifier's value.
+// per process; one WARN when reading an OS identifier failed and the id or the
+// fingerprint did without it, once per discovery (validate and serve each
+// discover once per run); and one DEBUG line per source not used plus a
+// summary. No line carries an identifier's value.
 func report(s Signals, h util.HostInfo) {
 	if s.invalidHostname != "" {
 		invalidHostnameWarned.Do(func() {
 			log.Printf("[WARN] the system host name %q is not a valid host name; not used", s.invalidHostname)
 		})
 	}
+	if w := fallbackWarning(s, h); w != "" {
+		log.Print(w)
+	}
 	for _, n := range s.notes {
 		log.Print(debugLine(n))
 	}
 	log.Printf("[DEBUG] host identity: id-source %s, fingerprint signals [%s], container %t",
 		h.IDSource, strings.Join(h.FingerprintSignals, " "), h.Container)
+}
+
+// machineIDSources are the sources of the id chain's OS machine identifier
+// step, the one the fingerprint's machine-id signal comes from.
+var machineIDSources = []string{SourceMachineID, "dbus-machine-id", SourceMachineGUID, SourcePlatformUUID}
+
+// fallbackWarning is the WARN for OS identifiers whose read failed, or "" when
+// nothing had to do without them: another source gave the same identifier
+// (the dbus copy of the machine-id), or the override set the id and the failed
+// source never enters the fingerprint (the DMI UUID). It names each failed
+// source with its reason, then what changed: the id-source the id fell back
+// to, unless the override set it, and the machine-id signal missing from the
+// fingerprint, when the OS machine identifier was the one lost.
+func fallbackWarning(s Signals, h util.HostInfo) string {
+	var failed []string
+	machineLost, dmiLost := false, false
+	for _, f := range s.failures {
+		switch {
+		case slices.Contains(machineIDSources, f.source) && s.MachineID == "":
+			machineLost = true
+		case f.source == SourceDMIUUID && s.MachineID == "" && s.DMIUUID == "":
+			dmiLost = true
+		default:
+			continue
+		}
+		failed = append(failed, f.source+" could not be read: "+f.reason)
+	}
+	var effects []string
+	if (machineLost || dmiLost) && h.IDSource != SourceOverride {
+		effects = append(effects, "id-source falls back to "+h.IDSource)
+	}
+	if machineLost {
+		effects = append(effects, "fingerprint-signals has no machine-id")
+	}
+	if len(effects) == 0 {
+		return ""
+	}
+	return "[WARN] host identity: " + strings.Join(failed, "; ") + "; " + strings.Join(effects, ", and ")
 }
 
 // debugLine is the DEBUG diagnostic for one source not used.

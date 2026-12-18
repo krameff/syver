@@ -25,19 +25,26 @@ var cgroupV1ContainerPaths = []string{"/docker/", "/kubepods", "/containerd", "/
 
 // collectLinuxFS gathers Linux signals from the files under root ("/" on a
 // real host, a test's temporary tree otherwise). It only reads files, so it is
-// untagged and its tests run on every OS. Permission errors read as absence.
+// untagged and its tests run on every OS.
+//
+// A missing file, or one holding no valid value, is absence: a container or a
+// minimal image has no machine-id on every run. Any other error reading a
+// machine-id file, permission denied included, is a failure: systemd creates
+// both world-readable, so the read failing means the same host may read it
+// next time. The DMI UUID is readable by root only, so permission denied
+// there is absence, the normal state for every other user.
 func collectLinuxFS(root string, p portable) Signals {
 	var s Signals
 	s.Container = linuxContainer(root, p)
 
-	if id, reason := readValidMachineID(root, "etc/machine-id"); id != "" {
+	if id, reason, failed := readValidMachineID(root, "etc/machine-id"); id != "" {
 		s.MachineID, s.MachineIDSource = id, SourceMachineID
 	} else {
-		s.skip("machine-id", reason)
-		if id, reason := readValidMachineID(root, "var/lib/dbus/machine-id"); id != "" {
+		s.notUsed("machine-id", reason, failed)
+		if id, reason, failed := readValidMachineID(root, "var/lib/dbus/machine-id"); id != "" {
 			s.MachineID, s.MachineIDSource = id, SourceMachineID
 		} else {
-			s.skip("dbus-machine-id", reason)
+			s.notUsed("dbus-machine-id", reason, failed)
 		}
 	}
 
@@ -48,6 +55,7 @@ func collectLinuxFS(root string, p portable) Signals {
 			s.skip(SourceDMIUUID, "in a container")
 		} else {
 			text, reason := readCapped(root, "sys/class/dmi/id/product_uuid")
+			failed := reason == reasonUnreadable
 			if reason == "" {
 				var u string
 				if u, reason = validUUID(text); u != "" {
@@ -55,7 +63,7 @@ func collectLinuxFS(root string, p portable) Signals {
 				}
 			}
 			if reason != "" {
-				s.skip(SourceDMIUUID, reason)
+				s.notUsed(SourceDMIUUID, reason, failed)
 			}
 		}
 	}
@@ -68,14 +76,23 @@ func collectLinuxFS(root string, p portable) Signals {
 	return s
 }
 
-// readValidMachineID reads and validates a machine-id file.
-func readValidMachineID(root, rel string) (string, string) {
+// readValidMachineID reads and validates a machine-id file. failed is set when
+// the read itself failed for any reason but the file not existing.
+func readValidMachineID(root, rel string) (id, reason string, failed bool) {
 	text, reason := readCapped(root, rel)
 	if reason != "" {
-		return "", reason
+		return "", reason, reason != reasonAbsent
 	}
-	return validMachineID(text)
+	id, reason = validMachineID(text)
+	return id, reason, false
 }
+
+// The reasons readCapped gives.
+const (
+	reasonAbsent     = "absent"
+	reasonPermission = "permission denied"
+	reasonUnreadable = "unreadable"
+)
 
 // readCapped reads at most readCap bytes of root/rel. On failure it returns
 // a reason for the DEBUG line: "absent", "permission denied" or "unreadable".
@@ -95,11 +112,11 @@ func readCapped(root, rel string) (string, string) {
 func openReason(err error) string {
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
-		return "absent"
+		return reasonAbsent
 	case errors.Is(err, fs.ErrPermission):
-		return "permission denied"
+		return reasonPermission
 	}
-	return "unreadable"
+	return reasonUnreadable
 }
 
 // exists reports whether root/rel exists, without following a final symlink.
