@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"log"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -195,6 +196,55 @@ func TestValidateHostBlock(t *testing.T) {
 	assert.Equal(t, 0, *calls, "exclude_host: nothing to discover for")
 	assert.NotContains(t, out, `"host"`)
 	assert.Contains(t, out, `"run":{"syver-version":`)
+}
+
+// TestValidateDiscoversOnceAcrossRetries: with --retry-timeout, validate
+// discovers the host once, before the first attempt, so a WARN discovery logs
+// (an OS identifier that could not be read) appears once however many
+// attempts run, although the spec is decoded twice. The retry clock and sleep
+// are seams: four attempts, no wall time.
+//
+// REVERT-PROOF: calling hostAndRun inside ValidateConfig's retry loop, once
+// per attempt, fails both counts (4).
+func TestValidateDiscoversOnceAcrossRetries(t *testing.T) {
+	const warn = "[WARN] host identity: platform-uuid could not be read: ioreg timed out; id-source falls back to hostname, and fingerprint-signals has no machine-id"
+	calls := stubDiscovery(t)
+	stub := discoverHost
+	discoverHost = func(ctx context.Context, override string, labels map[string]string) util.HostInfo {
+		log.Print(warn)
+		return stub(ctx, override, labels)
+	}
+	t.Cleanup(func() { discoverHost = stub })
+
+	origSleep, origFn := retrySleep, nextRetrySleepFn
+	t.Cleanup(func() { retrySleep, nextRetrySleepFn = origSleep, origFn })
+	retrySleep = func(context.Context, time.Duration) error { return nil }
+	retries := 0
+	nextRetrySleepFn = func(time.Duration, time.Duration, time.Duration) (time.Duration, bool) {
+		retries++
+		return 0, retries < 4
+	}
+
+	spec := filepath.Join(t.TempDir(), "syver.yaml")
+	writeFile(t, spec, "matching:\n  never:\n    content: a\n    matches: b\n")
+	var out, progress bytes.Buffer
+	c, err := util.NewConfig(
+		util.WithSpecFile(spec),
+		util.WithOutputFormat("json"),
+		util.WithResultWriter(&out),
+	)
+	require.NoError(t, err)
+	c.LogLevel = "WARN"
+	c.ErrWriter = &progress
+	c.RetryTimeout = time.Hour
+	c.Sleep = time.Millisecond
+	var code int
+	_, stderr := captureStdoutStderr(t, func() { code, err = Validate(t.Context(), c) })
+	require.Error(t, err)
+	assert.Equal(t, 3, code)
+	require.Equal(t, 3, strings.Count(progress.String(), "Attempt #"), "four attempts:\n%s", progress.String())
+	assert.Equal(t, 1, *calls, "one discovery per run")
+	assert.Equal(t, 1, strings.Count(stderr, warn), "the WARN once per run:\n%s", stderr)
 }
 
 // TestValidateIncludeHostWarns (T-C6): -o include_host under validate draws

@@ -14,6 +14,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"golang.org/x/sys/windows"
+	"golang.org/x/sys/windows/registry"
 
 	"github.com/krameff/syver/internal/doctest"
 )
@@ -64,7 +65,7 @@ func TestWindowsCollectorLive(t *testing.T) {
 		t.Log("not elevated: the SMBIOS parser is not compared with Win32_ComputerSystemProduct")
 		return
 	}
-	parsed, reason := readSMBIOSUUID()
+	parsed, reason, _ := readSMBIOSUUID()
 	wmi := strings.ToLower(powershell(t, "(Get-CimInstance Win32_ComputerSystemProduct).UUID"))
 	if slices.Contains(placeholderUUIDs, wmi) {
 		// winvm (QEMU without -uuid) reports all zeros: the parser must give
@@ -75,4 +76,42 @@ func TestWindowsCollectorLive(t *testing.T) {
 	}
 	require.NotEmpty(t, parsed, "SMBIOS UUID not read: %s", reason)
 	assert.True(t, parsed == wmi, "the SMBIOS parser's UUID (%d chars) differs from Win32_ComputerSystemProduct.UUID (%d chars)", len(parsed), len(wmi))
+}
+
+// TestRegistryReasonFailureOrAbsence: a key or value that does not exist is
+// absence; access denied, a value of the wrong type, or any other registry
+// error is a failure. The not-found and wrong-type errors are the ones the
+// registry package returns for real reads on this host.
+//
+// REVERT-PROOF: returning failed=false from registryReason for every error
+// fails the access-denied, wrong-type and other rows.
+func TestRegistryReasonFailureOrAbsence(t *testing.T) {
+	_, notFound := registry.OpenKey(registry.LOCAL_MACHINE, `SOFTWARE\Syver-hostinfo-test-no-such-key`, registry.QUERY_VALUE|registry.WOW64_64KEY)
+	require.Error(t, notFound)
+
+	k, err := registry.OpenKey(registry.LOCAL_MACHINE, `SOFTWARE\Microsoft\Cryptography`, registry.QUERY_VALUE|registry.WOW64_64KEY)
+	require.NoError(t, err)
+	defer k.Close()
+	_, _, noValue := k.GetStringValue("Syver-hostinfo-test-no-such-value")
+	require.Error(t, noValue)
+	// MachineGuid is a string: reading it as an integer is a wrong-type error.
+	_, _, wrongType := k.GetIntegerValue("MachineGuid")
+	require.Error(t, wrongType)
+
+	for _, tt := range []struct {
+		name       string
+		err        error
+		reason     string
+		wantFailed bool
+	}{
+		{"key not found", notFound, "absent", false},
+		{"value not found", noValue, "absent", false},
+		{"access denied", windows.ERROR_ACCESS_DENIED, "permission denied", true},
+		{"wrong type", wrongType, "unreadable", true},
+		{"other", windows.ERROR_INVALID_DATA, "unreadable", true},
+	} {
+		reason, failed := registryReason(tt.err)
+		assert.Equal(t, tt.reason, reason, tt.name)
+		assert.Equal(t, tt.wantFailed, failed, tt.name)
+	}
 }

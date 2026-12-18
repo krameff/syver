@@ -82,6 +82,12 @@
     responses are unchanged unless you start it with `-o include_host`
   - Templates gain a `hostname` function. See Host identity in the
     documentation
+  - When the machine's own identifier is there but cannot be read on a run,
+    Syver logs one warning naming it and the id it used instead, because that
+    run's id and fingerprint differ from the host's usual ones. On a Mac, the
+    identifier is read with a 5 second limit and a second try. A machine with
+    no identifier at all, as in most containers, falls back to the host name
+    without a warning
 - A resource that checks nothing no longer crashes `documentation` output
   or `-o sort`
   - A resource whose only attributes are empty lists, such as
