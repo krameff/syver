@@ -1,5 +1,57 @@
 # Changelog
 
+## 0.25.0 based on krameff/goss v0.6.0 - macOS checks no longer pass unchecked
+
+- macOS checks no longer pass when Syver cannot read the answer
+  - `service:` on macOS now fails with an error saying it is not supported
+    yet. Earlier releases read every service as disabled and stopped, so
+    `running: false` passed for a running service and `enabled: false` for a
+    name that does not exist. `syver add service` now fails instead of writing
+    those values
+  - `mount:` `opts` and `vfs-opts` on macOS now fail with an error. Earlier
+    releases read them as empty, so a check that `/` is not read-only passed.
+    `exists`, `source`, `filesystem` and `usage` are unchanged
+  - `user:` `shell` works on macOS; it failed for every account. `groups`
+    lists every group the account is in, as `id -Gn` does, including
+    memberships held in Directory Services such as `admin` and groups macOS
+    adds such as `everyone`. Earlier releases listed only the groups
+    `/etc/group` names, so a `consist-of` list, or a negative check such as
+    `not: {contain-element: admin}`, can now fail. A plain list, such as the
+    ones `syver add user` wrote before this release, means "at least these"
+    and still passes. A list `syver add user` writes now names every group,
+    including ones specific to that Mac such as
+    `com.apple.sharepoint.group.1`, so trim it to the groups you care about
+    before using it on other Macs
+  - `process:` on macOS finds processes with long names that belong to
+    another user when Syver is not run as root. Earlier releases did not see
+    them, so `running: false` passed for them
+  - `kernel-param:` and `port:` still fail on macOS, now with a message that
+    says so instead of a `/proc` path or four "not implemented yet" lines.
+    See macOS in the documentation
+  - On every platform, `syver add port` fails when Syver cannot read the
+    host's listening sockets, instead of writing `listening: false`; on macOS
+    and Windows that is every time. `syver autoadd <process>` now adds the
+    process and warns when the sockets cannot be read, instead of stopping
+    and writing nothing
+  - `syver autoadd` no longer stops at a type the platform cannot read: on
+    macOS it warns that ports and services are not supported yet and adds the
+    rest. On Windows, `syver autoadd` stopped for the name of every running
+    process, such as `svchost.exe`, because it could not read the socket
+    table, and for most other names that were not a Windows service with
+    "service not found"; either way it wrote nothing. A process name is now
+    added without its ports, and a name that matches nothing reports that.
+    Some names still fail on Windows: a name that exists as the other kind of
+    account (a group name such as `Administrators`, a local account name such
+    as `Administrator`), which also fails `user:` and `group:` checks and
+    `syver add` instead of reading as absent, and a file path; see Windows in
+    the documentation
+  - On Linux, `user:` `shell` works on a host whose `/etc/passwd` has comment
+    or blank lines; it failed for every account listed after such a line. On
+    Windows, `kernel-param:` `value` now fails with "kernel-param is not
+    supported on this platform" instead of a path
+- The FIPS 140-3 builds are unchanged: they are still built with the Go
+  Cryptographic Module v1.26.0 (CMVP certificate #5581)
+
 ## 0.24.0 based on krameff/goss v0.6.0 - signing, FIPS builds, host identity and package versions
 
 - `pkg-baseline` orders package versions correctly on every rpm

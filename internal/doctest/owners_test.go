@@ -99,6 +99,14 @@ var docExampleOwners = map[string]string{
 	"e2e:debug-sources":               "ci/host-identity-e2e.sh",
 	// docs/gossfile.md
 	"gossfile-hostname": "internal/syver.TestDocHostnameExamples",
+	// docs/macos.md
+	"macos-user":            "internal/syver.TestDocMacOSExamples",
+	"macos-process":         "internal/syver.TestDocMacOSExamples",
+	"macos-not-yet":         "internal/syver.TestDocMacOSExamples",
+	"macos-not-yet-errors":  "internal/syver.TestDocMacOSExamples",
+	"macos-command-checks":  "internal/syver.TestDocMacOSExamples",
+	"macos-add-port":        "internal/syver.TestDocMacOSExamples",
+	"macos-autoadd-launchd": "internal/syver.TestDocMacOSExamples",
 }
 
 // TestDocExamplesAreOwned (T-DOC0): every example marker in README.md and
