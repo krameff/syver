@@ -54,6 +54,10 @@ import (
 //   - `ErrPortUnsupported` (macOS): `DefPort.Exists()`, through the `Exists()`
 //     branch. Not absence: it warns. `isPlatformUnsupported` lists it for the
 //     constructor-error branch too, which warns the same way.
+//   - `ErrServiceUnsupported` (macOS): `ServiceLaunchd.Enabled()`, through
+//     `fromSystem` (NewService asks Enabled() first). The constructor-error
+//     branch checks `isPlatformUnsupported` and warns. Without that, every
+//     macOS autoadd would stop at the service type.
 
 func TestIsExpectedAbsenceAcceptsFoundNothing(t *testing.T) {
 	for _, err := range []error{
@@ -79,6 +83,7 @@ func TestIsExpectedAbsenceRejectsRealFailures(t *testing.T) {
 		system.ErrKernelParamUnsupported,
 		system.ErrFileOwnershipUnsupported,
 		system.ErrPortUnsupported,
+		system.ErrServiceUnsupported,
 		errors.New("permission denied"),
 		errors.New("getMount operation timed out"),
 	} {
@@ -107,6 +112,8 @@ func TestIsPlatformUnsupported(t *testing.T) {
 	for _, err := range []error{
 		system.ErrPortUnsupported,
 		fmt.Errorf("wrapped: %w", system.ErrPortUnsupported),
+		system.ErrServiceUnsupported,
+		fmt.Errorf("wrapped: %w", system.ErrServiceUnsupported),
 	} {
 		if !isPlatformUnsupported(err) {
 			t.Errorf("isPlatformUnsupported(%v) = false", err)

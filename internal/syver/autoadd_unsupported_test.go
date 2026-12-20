@@ -74,7 +74,7 @@ func skippingLines(logged, name, about string) int {
 }
 
 // autoadd tries a name as every type. A type the platform cannot read for any
-// name (port on macOS) is skipped for that name with one warning, and a type
+// name (port and service on macOS) is skipped for that name with one warning, and a type
 // that answers "the name is not one of these" from its constructor
 // (ErrServiceNotFound from Enabled() on Windows) is skipped quietly. Either
 // way the run goes on and writes what it found. Before, both errors stopped
@@ -82,7 +82,8 @@ func skippingLines(logged, name, about string) int {
 //
 // REVERT-PROOF: remove the isExpectedAbsence case from the constructor-error
 // branch of AppendSysResourceIfExists and the ErrServiceNotFound runs fail
-// with "service not found", writing nothing.
+// with "service not found", writing nothing; remove the isPlatformUnsupported
+// case and the ErrServiceUnsupported run fails with that error.
 func TestAutoAddSkipsTypesThePlatformCannotRead(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("uses the root account, which Windows does not have")
@@ -101,6 +102,7 @@ func TestAutoAddSkipsTypesThePlatformCannotRead(t *testing.T) {
 		serviceWarns int
 	}{
 		{"service not found", system.ErrServiceNotFound, 0},
+		{"service unsupported", system.ErrServiceUnsupported, 1},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

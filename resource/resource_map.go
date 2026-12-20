@@ -91,7 +91,8 @@ func isExpectedAbsence(err error) bool {
 // says why, rather than stopping the whole run. When those readers land, their
 // sentinels leave this list.
 func isPlatformUnsupported(err error) bool {
-	return errors.Is(err, system.ErrPortUnsupported)
+	return errors.Is(err, system.ErrPortUnsupported) ||
+		errors.Is(err, system.ErrServiceUnsupported)
 }
 
 // AppendSysResourceIfExists is AppendSysResource, but only stores the result
