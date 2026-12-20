@@ -2,7 +2,6 @@ package resource
 
 import (
 	"context"
-	"errors"
 	"fmt"
 
 	"github.com/krameff/syver/system"
@@ -40,10 +39,12 @@ func init() {
 				return nil, err
 			}
 			// NewPort discards the Listening() error so autoadd can carry on,
-			// which on its own would let `syver add port tpc:22` write a
-			// `listening: false` entry that validate then reports as an error.
-			// Refuse it here instead; this closure is reached only by `add`.
-			if _, err := sysRes.Listening(); errors.Is(err, system.ErrUnknownPortNetwork) {
+			// which on its own would let `syver add` write `listening: false`
+			// for a port it never looked at: for a typo such as `tpc:22`
+			// (ErrUnknownPortNetwork), and whenever the socket table cannot be
+			// read, which on macOS and Windows is every time. Refuse every such
+			// error here instead; this closure is reached only by `add`.
+			if _, err := sysRes.Listening(); err != nil {
 				return nil, err
 			}
 			return r, nil
