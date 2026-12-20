@@ -12,8 +12,6 @@ import (
 	"strconv"
 	"strings"
 	"sync"
-
-	"github.com/krameff/syver/util"
 )
 
 // Directory accounts (LDAP, SSSD, extrausers, nss-systemd) on Linux and the
@@ -151,12 +149,6 @@ func numericKey(key string) bool {
 	return true
 }
 
-// optionLike reports whether name would reach a helper as an option rather
-// than an operand, or is empty. Such a name is never passed to getent or id.
-func optionLike(name string) bool {
-	return name == "" || strings.HasPrefix(name, "-")
-}
-
 // directoryShell is Shell's answer for an account /etc/passwd does not list:
 // the directory entry's shell. ok is false when there is none, which Shell
 // reports as today's "unknown user".
@@ -271,21 +263,4 @@ func exitCode(err error) int {
 		return ee.ExitCode()
 	}
 	return -1
-}
-
-// unusableOutput is the error for a helper that exited 0 with output syver
-// cannot use. It says why, and adds what the helper printed on stderr.
-func unusableOutput(cmd *util.Command, what, why string) error {
-	if msg := strings.TrimSpace(cmd.Stderr.String()); msg != "" {
-		return fmt.Errorf("%s: %s: %s", what, why, msg)
-	}
-	return fmt.Errorf("%s: %s", what, why)
-}
-
-// helperFailed names the helper that failed and adds what it printed on stderr.
-func helperFailed(cmd *util.Command, what string) error {
-	if msg := strings.TrimSpace(cmd.Stderr.String()); msg != "" {
-		return fmt.Errorf("%s: %w: %s", what, cmd.Err, msg)
-	}
-	return fmt.Errorf("%s: %w", what, cmd.Err)
 }

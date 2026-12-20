@@ -1,7 +1,10 @@
-//go:build darwin || dragonfly || freebsd || linux || netbsd || openbsd || solaris
-// +build darwin dragonfly freebsd linux netbsd openbsd solaris
+//go:build linux || freebsd || netbsd || openbsd || dragonfly || solaris
 
 package system
+
+// The login shell on Linux and the BSDs comes from the passwd file, then from
+// the directory (user_directory_nss.go). macOS does not read /etc/passwd for
+// it: see user_shell_darwin.go.
 
 import (
 	"bufio"
