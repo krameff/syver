@@ -57,25 +57,31 @@ func groupsForUser(user string, pgid int, grp io.Reader) ([]string, error) {
 	return out, nil
 }
 
-func (u *DefUser) Groups() ([]string, error) {
-	grp, err := os.Open("/etc/group")
-	if err != nil {
-		return nil, err
-	}
-	defer grp.Close()
+// groupPath is the group file Groups reads for a local account on Linux and
+// the BSDs. A var so tests can point it elsewhere.
+var groupPath = "/etc/group"
 
+func (u *DefUser) Groups() ([]string, error) {
 	pgid, err := u.GID()
 	if err != nil {
 		return nil, err
 	}
 
-	// An account the passwd file does not list takes its groups from the
-	// directory, on Linux and the BSDs; see directoryGroups.
+	// On Linux and the BSDs an account the passwd file does not list takes
+	// its groups from the directory; on macOS every account does. See
+	// directoryGroups. Neither needs the group file, so it is opened only
+	// after this.
 	if groups, ok, err := u.directoryGroups(); err != nil {
 		return nil, err
 	} else if ok {
 		return groups, nil
 	}
+
+	grp, err := os.Open(groupPath)
+	if err != nil {
+		return nil, err
+	}
+	defer grp.Close()
 
 	return groupsForUser(u.username, pgid, grp)
 }

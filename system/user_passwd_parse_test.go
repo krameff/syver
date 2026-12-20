@@ -1,6 +1,9 @@
 package system
 
 import (
+	"errors"
+	"os/user"
+	"reflect"
 	"strings"
 	"testing"
 )
@@ -60,5 +63,49 @@ func TestParseIDPasswd(t *testing.T) {
 				t.Errorf("error %q quotes the password field", err)
 			}
 		})
+	}
+}
+
+// nameGroupIDs drops duplicate gids, leaves out a gid with no group, fails
+// the whole list on any other lookup error, and sorts.
+//
+// REVERT-PROOF: make "any other error" skip the gid like UnknownGroupIdError
+// and the failing-lookup case returns a shortened list instead of an error.
+func TestNameGroupIDs(t *testing.T) {
+	names := map[string]string{"0": "wheel", "20": "staff", "12": "everyone", "80": "admin"}
+	calls := 0
+	lookup := func(gid string) (string, error) {
+		calls++
+		switch gid {
+		case "999":
+			return "", user.UnknownGroupIdError(gid)
+		case "500":
+			return "", errors.New("directory unreachable")
+		}
+		return names[gid], nil
+	}
+
+	got, err := nameGroupIDs([]string{"20", "80", "12", "20", "0", "999", "80"}, lookup)
+	if err != nil {
+		t.Fatalf("nameGroupIDs() error: %v", err)
+	}
+	if want := []string{"admin", "everyone", "staff", "wheel"}; !reflect.DeepEqual(got, want) {
+		t.Errorf("nameGroupIDs() = %q, want %q (sorted, duplicates and the unnamed gid dropped)", got, want)
+	}
+	if calls != 5 {
+		t.Errorf("lookup ran %d times, want 5 (each distinct gid once)", calls)
+	}
+
+	got, err = nameGroupIDs([]string{"20", "500", "0"}, lookup)
+	if err == nil {
+		t.Fatalf("nameGroupIDs() = %q, nil; want an error, not a shortened list", got)
+	}
+	if !strings.Contains(err.Error(), "gid 500") || !strings.Contains(err.Error(), "directory unreachable") {
+		t.Errorf("error %q does not name the gid and the cause", err)
+	}
+
+	got, err = nameGroupIDs(nil, lookup)
+	if err != nil || got == nil || len(got) != 0 {
+		t.Errorf("nameGroupIDs(nil) = %#v, %v; want an empty, non-nil list", got, err)
 	}
 }
