@@ -1,4 +1,4 @@
-# expect-count: 2
+# expect-count: 5
 # expect-skipped is deliberately absent: these fixtures skip a
 # different number of assertions on a real Windows host than when
 # driven from another platform. Seed it from a Windows run only.
@@ -11,15 +11,30 @@
 # nothing is under test in the budget itself, so a tight one buys only flakes.
 # The addr:, dns: and http: budgets are different -- there the timeout IS the
 # thing being tested, and they are deliberately left alone. See BUG-003.
+#
+# autoadd tries a name as every type. A name that is not a Windows service
+# skips the service type quietly and goes on; before, it stopped with
+# "service not found" and wrote nothing. Each command writes to a file of its
+# own under %TEMP% and removes it; cmd's && and || keep pass and fail apart.
+#
+# A group name such as Administrators is not asserted: it still stops autoadd,
+# at the user type ("user: should be user account type, not 4"), as a local
+# account name stops it at the group type. See docs/windows.md.
 command:
-  "autoadd Administrator":
+  # svchost.exe runs on every Windows host. The socket table cannot be read,
+  # so the process is added without its ports, with a warning.
+  "autoadd svchost.exe":
     exit-status: 0
-    exec: release\syver-windows-amd64 autoadd Administrator
+    exec: release\syver-windows-amd64 -g %TEMP%\syver-fixture-autoadd-svchost.yaml autoadd svchost.exe && (del /q %TEMP%\syver-fixture-autoadd-svchost.yaml 2>nul & exit 0) || (del /q %TEMP%\syver-fixture-autoadd-svchost.yaml 2>nul & exit 1)
     stdout:
-      - 'user:'
-      - '  name: Administrator'
-    stderr: []
+      - "/Adding Process to .*: svchost.exe/"
+    stderr:
+      - "/without its listening ports/"
     timeout: 30000
-
-    # needs implementation
-    skip: true
+  "autoadd nosuchthing9":
+    exit-status: 1
+    exec: release\syver-windows-amd64 -g %TEMP%\syver-fixture-autoadd-none.yaml autoadd nosuchthing9 && (del /q %TEMP%\syver-fixture-autoadd-none.yaml 2>nul & exit 0) || (del /q %TEMP%\syver-fixture-autoadd-none.yaml 2>nul & exit 1)
+    stderr:
+      - "/found no resource matching/"
+      - "!/service not found/"
+    timeout: 30000

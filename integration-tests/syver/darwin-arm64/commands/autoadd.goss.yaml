@@ -1,16 +1,23 @@
-# expect-count: 2
-# expect-skipped: 2
+# expect-count: 5
+# expect-skipped: 0
 ---
+# autoadd prints one "Adding <Type> to '<file>': <name>" line per resource it
+# adds; the YAML goes to the file. Ports and services are not read on macOS
+# yet, so autoadd warns and adds the rest.
 command:
-  "autoadd /Users/runner":
+  "autoadd launchd":
     exit-status: 0
-    exec: "release/syver-darwin-arm64 autoadd /Users/runner"
+    exec: 'f="${TMPDIR:-/tmp}/syver-fixture-autoadd-launchd.yaml"; release/syver-darwin-arm64 -g "$f" autoadd launchd; rc=$?; rm -f "$f"; exit $rc'
     stdout:
-      - 'file:'
-      - '  exists: true'
-      - '  filetype: directory'
-    stderr: []
-    timeout: 5000
-
-    # needs implementation
-    skip: true
+    - "/Adding Process to .*: launchd/"
+    stderr:
+    - "/without its listening ports/"
+    timeout: 10000
+  # _www is a user and a group on every Mac (there is no root group).
+  "autoadd _www":
+    exit-status: 0
+    exec: 'f="${TMPDIR:-/tmp}/syver-fixture-autoadd-www.yaml"; release/syver-darwin-arm64 -g "$f" autoadd _www; rc=$?; rm -f "$f"; exit $rc'
+    stdout:
+    - "/Adding User to .*: _www/"
+    - "/Adding Group to .*: _www/"
+    timeout: 10000

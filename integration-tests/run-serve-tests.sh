@@ -15,11 +15,11 @@ find_open_port() {
   local endAt="${2:?"Supply end of port range"}"
   local how_many="${3:-"1"}"
 
-  if [[ "$(go env GOOS)" == "windows" ]]; then
+  if [[ "${os}" == "windows" ]]; then
     # ss (see unix implementation below) doesn't exist on Windows, so fall back on just choosing a random number inside the range (since netstat is _slow_).
     # Thanks also to https://blog.netspi.com/15-ways-to-bypass-the-powershell-execution-policy/
     powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -Command "integration-tests/Find-AvailablePort.ps1 -startAt ${startAt} -endAt ${endAt}"
-  elif [[ "$(go env GOOS)" == "darwin" ]]; then
+  elif [[ "${os}" == "darwin" ]]; then
     jot -n -r 1 1025 65535
   else
     # Thanks to https://unix.stackexchange.com/questions/55913/whats-the-easiest-way-to-find-an-unused-local-port
@@ -58,7 +58,10 @@ cleanup() {
 }
 trap cleanup EXIT
 
-repo_root="$(git rev-parse --show-toplevel)"
+# ci/lib/setup.sh has already cd'd to the repository root and exported it, so
+# this also works in a copy of the tree without .git, and the OS comes from the
+# platform argument rather than from Go, so it runs where Go is not installed.
+repo_root="${REPO_ROOT}"
 export SYVER_BINARY="${repo_root}/release/syver-${platform_spec}"
 log_info "Using: '${SYVER_BINARY}', cwd: '$(pwd)'"
 
@@ -77,8 +80,8 @@ base_url="http://127.0.0.1:${open_port}"
 
 # Wait for the server to actually bind before asserting against it.
 #
-# This was previously `[[ "$(go env GOOS)" == "darwin" ]] && sleep 2`, i.e. no
-# wait at all on Linux. A native amd64 binary usually wins that race, but a
+# This was previously a two-second sleep on macOS only, i.e. no wait at all
+# on Linux. A native amd64 binary usually wins that race, but a
 # cross-arch binary under qemu never does: linux-ppc64le takes ~500ms to bind,
 # so every curl hit a closed port and all five assertions failed with an empty
 # response body -- looking like five broken assertions rather than one race.
@@ -88,7 +91,7 @@ base_url="http://127.0.0.1:${open_port}"
 wait_for_server() {
   local deadline=$((SECONDS + 30))
   local curl_bin="curl"
-  [[ "$(go env GOOS)" == "windows" ]] && curl_bin="curl.exe"
+  [[ "${os}" == "windows" ]] && curl_bin="curl.exe"
   while (( SECONDS < deadline )); do
     if ${curl_bin} --silent --max-time 2 --output /dev/null "${base_url}${endpoint:-/healthz}"; then
       return 0
@@ -119,7 +122,7 @@ assert_response_contains() {
   curl_args+=("${url}")
   log_info "curl ${curl_args[*]}"
   curl="curl"
-  [[ "$(go env GOOS)" == "windows" ]] && curl="curl.exe"
+  [[ "${os}" == "windows" ]] && curl="curl.exe"
   response="$(${curl} "${curl_args[@]}")"
   if grep --quiet "${expectation}" <<<"${response}"; then
     log_success "Passed: ${test_name}"

@@ -1,0 +1,12 @@
+# expect-count: 2
+# expect-skipped: 0
+---
+matching:
+  int:
+    content: 42
+    matches:
+      gt: 40
+  string:
+    content: "abc"
+    matches:
+      have-prefix: "a"

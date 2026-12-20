@@ -1,12 +1,23 @@
-# expect-count: 2
+# expect-count: 5
 # expect-skipped: 0
 ---
-# TODO: coverage for the add {test} permutations
+# Each command writes to a file of its own under $TMPDIR and removes it,
+# keeping its exit status.
 command:
   "add addr 127.0.0.1":
     exit-status: 0
-    exec: release/syver-darwin-arm64 add addr 127.0.0.1
+    exec: 'f="${TMPDIR:-/tmp}/syver-fixture-add-addr.yaml"; release/syver-darwin-arm64 -g "$f" add addr 127.0.0.1; rc=$?; rm -f "$f"; exit $rc'
     stdout:
     - "Adding Addr"
     stderr: []
+    timeout: 5000
+  # port: is not supported on macOS yet, so add refuses rather than writing
+  # listening: false.
+  "add port tcp:22":
+    exit-status: 1
+    exec: 'f="${TMPDIR:-/tmp}/syver-fixture-add-port.yaml"; release/syver-darwin-arm64 -g "$f" add port tcp:22; rc=$?; test -e "$f" && echo "add port wrote $f"; rm -f "$f"; exit $rc'
+    stdout:
+    - "!/wrote/"
+    stderr:
+    - "/not supported on macOS yet/"
     timeout: 5000

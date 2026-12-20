@@ -1,12 +1,10 @@
-# expect-count: 7
+# expect-count: 12
 # expect-skipped: 0
 ---
 file:
   integration-tests/syver/testdata/static-file.txt:
     exists: true
     mode: "0644"
-    # user: ""  # TODO: not working on Darwin
-    # group: ""  # TODO: not working on Darwin
     size: 20
     filetype: file
     md5: 9dcea4037b1439a2a96e4d206eda63a4
@@ -14,3 +12,9 @@ file:
     contents:
       - "nothing to see here"
       - "/nothing.*here/"
+  /etc/hosts:
+    exists: true
+    owner: root
+    group: wheel
+    uid: 0
+    gid: 0
