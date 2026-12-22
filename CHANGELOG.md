@@ -52,6 +52,13 @@
     or blank lines; it failed for every account listed after such a line. On
     Windows, `kernel-param:` `value` now fails with "kernel-param is not
     supported on this platform" instead of a path
+- `mount:` can check that a path is not a mount point
+  - On every platform, `exists: false` on a path that is not a mount point,
+    or on Windows a drive letter that is not in use, now passes. Earlier
+    releases failed it with "mountpoint not found", so no spec could assert
+    that a path is not mounted. `exists: true` on such a path now fails as an
+    ordinary check, and the other attributes are skipped, as they are for a
+    missing file. A mount that cannot be read still fails with an error
 - The FIPS 140-3 builds are unchanged: they are still built with the Go
   Cryptographic Module v1.26.0 (CMVP certificate #5581)
 

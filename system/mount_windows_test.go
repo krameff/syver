@@ -87,7 +87,12 @@ func TestMountFilesystemIsReportedAsWindowsNamesIt(t *testing.T) {
 	}
 }
 
-// An unused letter is a lookup that ran and found nothing.
+// An unused letter is a lookup that ran and found nothing: Exists answers
+// (false, nil), so `exists: false` passes, and the other attributes return
+// ErrMountpointNotFound.
+//
+// REVERT-PROOF: drop the ErrMountpointNotFound case from DefMount.Exists and
+// Exists returns "mountpoint not found" for the unused letter.
 func TestMountUnusedDriveLetterIsNotFound(t *testing.T) {
 	mask, err := windows.GetLogicalDrives()
 	if err != nil {
@@ -104,9 +109,13 @@ func TestMountUnusedDriveLetterIsNotFound(t *testing.T) {
 		t.Skip("every drive letter is in use")
 	}
 
-	_, err = NewDefMount(context.Background(), unused, nil, windowsTestConfig(t)).Exists()
-	if !errors.Is(err, ErrMountpointNotFound) {
-		t.Fatalf("Exists() on unused %s = %v, want ErrMountpointNotFound", unused, err)
+	m := NewDefMount(context.Background(), unused, nil, windowsTestConfig(t))
+	exists, err := m.Exists()
+	if err != nil || exists {
+		t.Fatalf("Exists() on unused %s = (%v, %v), want (false, nil)", unused, exists, err)
+	}
+	if _, err := m.Filesystem(); !errors.Is(err, ErrMountpointNotFound) {
+		t.Fatalf("Filesystem() on unused %s = %v, want ErrMountpointNotFound", unused, err)
 	}
 }
 

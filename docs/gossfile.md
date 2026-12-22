@@ -746,6 +746,11 @@ mount:
       lt: 95
 ```
 
+A path that is not a mount point reads as `exists: false`, as a missing path
+does for `file`: `exists: false` passes, `exists: true` fails, and the other
+attributes are skipped. A mount that cannot be read, such as one whose usage
+the user running Syver is not allowed to query, errors instead.
+
 On macOS, `opts` and `vfs-opts` are not supported yet: each fails with an error
 (`mount: opts is not supported on macOS yet`) rather than reading an empty list.
 `exists`, `source`, `filesystem` and `usage` work. See

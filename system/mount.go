@@ -10,13 +10,12 @@ import (
 	"github.com/samber/lo"
 )
 
-// ErrMountpointNotFound is returned by getMount (and therefore by Exists)
-// when the platform lookup ran and genuinely found no such mountpoint --
-// the common, everyday case for a path that simply isn't a separate mount.
-// Exported (was errMountpointNotFound) so resource/mount.go's `add` path
-// can distinguish this expected outcome from a genuine lookup failure
-// (e.g. a timeout) rather than propagating both identically as a hard
-// error. See FEAT-010 SW-10 / Trap 1's reasoning, applied here.
+// ErrMountpointNotFound is returned by getMount when the platform lookup ran
+// and genuinely found no such mountpoint -- the common, everyday case for a
+// path that simply isn't a separate mount. DefMount.Exists turns it into
+// (false, nil); the other attributes return it. Exported so callers can
+// distinguish this expected outcome from a genuine lookup failure (e.g. a
+// timeout). See FEAT-010 SW-10 / Trap 1's reasoning, applied here.
 var ErrMountpointNotFound = errors.New("mountpoint not found")
 
 // ErrMountUnsupported is returned when a mount lookup cannot be performed at
@@ -98,8 +97,19 @@ func (m *DefMount) MountPoint() string {
 	return m.mountPoint
 }
 
+// Exists answers false, with no error, for a path that is not a mount point,
+// as DefFile.Exists does for a missing file. Any other lookup failure (a
+// timeout, an unreadable mount table, a mount whose usage cannot be read, a
+// Windows path that is not a drive letter) is still returned as an error, so
+// it cannot pass an `exists: false` check.
+//
+// The other attributes still return ErrMountpointNotFound for such a path;
+// Validate skips them once exists reads false, as it does for an absent file.
 func (m *DefMount) Exists() (bool, error) {
 	if err := m.setup(); err != nil {
+		if errors.Is(err, ErrMountpointNotFound) {
+			return false, nil
+		}
 		return false, err
 	}
 	return m.exists, nil

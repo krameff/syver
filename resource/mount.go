@@ -115,11 +115,14 @@ func NewMount(sysMount system.Mount, config util.Config) (*Mount, error) {
 	// throwing that real error away, e.g. `getMount operation timed out`.
 	//
 	// system.ErrMountpointNotFound is deliberately excluded from that
-	// propagation: it is Exists' "ran and found nothing" outcome (the
-	// everyday case of `syver add mount /some/ordinary/path` where the path
-	// simply is not a separate mount), not a lookup failure -- the Trap 1
-	// distinction applied to mount instead of user/group/interface.
-	// Propagating it too would turn the common case into a hard failure.
+	// propagation: it is the "ran and found nothing" outcome (the everyday
+	// case of `syver add mount /some/ordinary/path` where the path simply is
+	// not a separate mount), not a lookup failure -- the Trap 1 distinction
+	// applied to mount instead of user/group/interface. DefMount.Exists now
+	// answers (false, nil) for it itself, which is what lets validate pass
+	// `exists: false`; the exclusion stays for any other system.Mount that
+	// returns the sentinel. Propagating it would turn the common case into a
+	// hard failure.
 	exists, err := sysMount.Exists()
 	if err != nil && !errors.Is(err, system.ErrMountpointNotFound) {
 		return nil, err

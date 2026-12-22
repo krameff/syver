@@ -305,6 +305,8 @@ rather than answering with an empty value.
 * Mapped network drives belong to a logon session. syver reports the drives the
   session running it can see, so an audit run as a service or over WinRM does
   not see a user's mapped drives.
+* A drive letter that is not in use reads as `exists: false`, so a check that
+  `Z:` is not mapped passes, and the other attributes are skipped.
 * A drive that is present but cannot be read, such as a card reader with no
   card, errors on every assertion, `exists` included, in the same way an
   unreadable mount does on Linux.
@@ -341,7 +343,7 @@ that two fixtures assert nothing at all.
 
 | Fixture | Live entries | Assertions | Notes |
 | --- | --- | --- | --- |
-| `gossfile` | 13 of 13 | 64 | aggregate of the others, so its count is the sum of theirs |
+| `gossfile` | 13 of 13 | 65 | aggregate of the others, so its count is the sum of theirs |
 | `command` | 6 of 6 | 18 | |
 | `registry` | 12 of 15 | 20 | 3 skipped: one GPO-delivered, two Defender view-difference |
 | `file` | 3 of 3 | 11 | includes an absent-file case, and owner plus `acl`/`acl-sid` on a system path |
@@ -351,7 +353,7 @@ that two fixtures assert nothing at all.
 | `dns` | 1 of 1 | 2 | |
 | `interface` | 2 of 2 | 2 | includes an absent-adapter case |
 | `process` | 2 of 2 | 2 | |
-| `mount` | 1 of 1 | 3 | drive letter `c:` |
+| `mount` | 2 of 2 | 4 | drive letter `c:`, and an absent-letter case |
 | `service` | 2 of 2 | 9 | the six SCM attributes, and a real MULTI_SZ dependency list |
 | `user` | 3 of 3 | 4 | includes an absent-account case, a group name (`Administrators`) read as absent, and `groups` on `Guest` |
 | `add` | 4 of 4 | 8 | `add addr`, `add port` refusing rather than writing `listening: false`, and `add user` / `add group` with a name of the other kind writing `exists: false` |
