@@ -20,18 +20,29 @@ import (
 // stubs wildcardV6OnlyFn to know no socket's IPV6_V6ONLY, so a fake [::]
 // entry is never matched against the host's real sockets; fakeV6Only
 // overrides that. The faked table counts as readable on every platform,
-// macOS included.
+// macOS included, and has Linux's shape on every platform, Windows included
+// (fakeWindowsTables turns Windows' on).
 func fakeConnections(t *testing.T, byKind map[string][]net.ConnectionStat, errs map[string]error) {
 	t.Helper()
-	orig, origReadable := connectionsByKind, socketTableReadable
+	orig, origReadable, origWindows := connectionsByKind, socketTableReadable, windowsTables
+	windowsTables = false
 	connectionsByKind = func(kind string) ([]net.ConnectionStat, error) {
 		return byKind[kind], errs[kind]
 	}
 	socketTableReadable = func() error { return nil }
 	t.Cleanup(func() {
-		connectionsByKind, socketTableReadable = orig, origReadable
+		connectionsByKind, socketTableReadable, windowsTables = orig, origReadable, origWindows
 	})
 	fakeV6Only(t, nil, nil, nil)
+}
+
+// fakeWindowsTables is fakeConnections with Windows' table shape: the IPv4
+// table holds the dual-stack and mapped sockets, and DefPort applies the
+// "unable to confirm" rule.
+func fakeWindowsTables(t *testing.T, byKind map[string][]net.ConnectionStat) {
+	t.Helper()
+	fakeConnections(t, byKind, nil)
+	windowsTables = true // restored by fakeConnections' cleanup
 }
 
 // fakeV6Only stubs wildcardV6OnlyFn: byProto maps protoTCP/protoUDP to the
@@ -733,4 +744,225 @@ func TestDefPortMapped(t *testing.T) {
 		assert.NilError(t, err, port)
 		assert.DeepEqual(t, pids, []int{502})
 	}
+}
+
+// listenRow is a listening-socket row as the Windows reader returns it.
+func listenRow(ip string, port uint32, pid int32) net.ConnectionStat {
+	return net.ConnectionStat{Status: "LISTEN", Laddr: net.Addr{IP: ip, Port: port}, Pid: pid}
+}
+
+// udpRow is a UDP row as the Windows reader returns it: no status.
+func udpRow(ip string, port uint32, pid int32) net.ConnectionStat {
+	return net.ConnectionStat{Laddr: net.Addr{IP: ip, Port: port}, Pid: pid}
+}
+
+func ipsOf(entries []net.ConnectionStat) []string {
+	var ips []string
+	for _, e := range entries {
+		ips = append(ips, e.Laddr.IP)
+	}
+	return ips
+}
+
+// TestGetPortsWindowsTables: on Windows' table shape GetPorts takes the tables
+// as they are and never asks sock_diag.
+//
+// REVERT-PROOF: remove the `if !windowsTables` guard around the addDualStack
+// calls in GetPorts: the fake is called, and the DEBUG lines appear.
+func TestGetPortsWindowsTables(t *testing.T) {
+	const a, b = 5184, 1192
+	t.Run("rows as Windows lists them", func(t *testing.T) {
+		fakeWindowsTables(t, map[string][]net.ConnectionStat{
+			"tcp4": {
+				listenRow("0.0.0.0", 18610, a), listenRow("0.0.0.0", 18611, a),
+				listenRow("127.0.0.1", 18613, a), listenRow("127.0.0.1", 18617, b),
+				listenRow("0.0.0.0", 18619, b),
+			},
+			"tcp6": {
+				listenRow("::", 18610, a), listenRow("::", 18612, a),
+				listenRow("::1", 18614, a), listenRow("::", 18619, b),
+			},
+			"udp4": {udpRow("0.0.0.0", 18610, a), udpRow("127.0.0.1", 18617, b), udpRow("0.0.0.0", 18619, b)},
+			"udp6": {udpRow("::", 18610, a), udpRow("::", 18612, a), udpRow("::", 18619, b)},
+		})
+		calls := map[uint8]int{}
+		fakeV6Only(t, nil, nil, calls)
+		logged := capturePortLog(t)
+
+		ports, err := GetPorts()
+		assert.NilError(t, err)
+		for key, want := range map[string][]string{
+			"tcp:18610":  {"0.0.0.0"},
+			"tcp6:18610": {"::"},
+			"tcp6:18612": {"::"},
+			"tcp:18617":  {"127.0.0.1"},
+			"tcp:18619":  {"0.0.0.0"},
+			"tcp6:18614": {"::1"},
+			"udp:18610":  {"0.0.0.0"},
+			"udp6:18612": {"::"},
+		} {
+			assert.DeepEqual(t, ipsOf(ports[key]), want)
+		}
+		for _, key := range []string{"tcp:18612", "tcp6:18617", "tcp6:18613", "udp:18612"} {
+			_, ok := ports[key]
+			assert.Equal(t, ok, false, key)
+		}
+		assert.DeepEqual(t, calls, map[uint8]int{})
+		assert.Equal(t, strings.Contains(logged.String(), "IPV6_V6ONLY"), false, logged.String())
+	})
+
+	t.Run("a tcp6 [::] row alone is not counted for tcp and nothing is logged", func(t *testing.T) {
+		fakeWindowsTables(t, map[string][]net.ConnectionStat{
+			"tcp6": {listenRow("::", 18612, a)},
+			"udp6": {udpRow("::", 18612, a)},
+		})
+		logged := capturePortLog(t)
+		ports, err := GetPorts()
+		assert.NilError(t, err)
+		_, ok := ports["tcp:18612"]
+		assert.Equal(t, ok, false)
+		_, ok = ports["udp:18612"]
+		assert.Equal(t, ok, false)
+		assert.Equal(t, logged.String(), "")
+	})
+}
+
+// TestDefPortWindowsUnconfirmed: an IPv6 key whose answer depends on an IPv4
+// row that might be an IPv6 socket on an IPv4-mapped address is an error, and
+// the same rows give plain answers under Linux's table shape.
+//
+// REVERT-PROOF: make unconfirmed() return nil and the "unable to confirm"
+// subtests get false or a value. Each of these mutations fails a subtest: drop
+// the pid match (18621 is confirmed), drop the IPv4-side 0.0.0.0 test (18622
+// is confirmed), drop the IPv6-side :: test (18623 is confirmed), drop the
+// one-to-one pairing (18624 is confirmed); require no pairing at all (18610
+// and 18619 error).
+func TestDefPortWindowsUnconfirmed(t *testing.T) {
+	const a, b = 100, 200
+	byKind := map[string][]net.ConnectionStat{
+		"tcp4": {
+			listenRow("0.0.0.0", 18610, a),
+			listenRow("0.0.0.0", 18611, a),
+			listenRow("127.0.0.1", 18613, a),
+			listenRow("0.0.0.0", 18618, a),
+			listenRow("0.0.0.0", 18619, a),
+			listenRow("127.0.0.1", 18620, a),
+			listenRow("0.0.0.0", 18621, a),
+			listenRow("127.0.0.1", 18622, a),
+			listenRow("0.0.0.0", 18623, a),
+			listenRow("0.0.0.0", 18624, a), listenRow("0.0.0.0", 18624, a),
+		},
+		"tcp6": {
+			listenRow("::", 18610, a),
+			listenRow("::", 18619, a),
+			listenRow("::1", 18620, a),
+			listenRow("::", 18621, b),
+			listenRow("::", 18622, a),
+			listenRow("::1", 18623, a),
+			listenRow("::", 18624, a),
+		},
+		"udp4": {
+			udpRow("0.0.0.0", 18610, a),
+			udpRow("0.0.0.0", 18611, a),
+			udpRow("127.0.0.1", 18620, a),
+		},
+		"udp6": {
+			udpRow("::", 18610, a),
+			udpRow("::1", 18620, a),
+		},
+	}
+
+	for _, proto := range []string{"tcp", "udp"} {
+		v6 := proto + "6:"
+		confirmed := []string{"18610"}
+		listeningUnconfirmed := []string{"18611"}
+		ipUnconfirmed := []string{"18620"}
+		if proto == "tcp" {
+			confirmed = append(confirmed, "18619")
+			listeningUnconfirmed = append(listeningUnconfirmed, "18613", "18618")
+			ipUnconfirmed = append(ipUnconfirmed, "18621", "18622", "18623", "18624")
+		}
+
+		t.Run(proto+" confirmed", func(t *testing.T) {
+			fakeWindowsTables(t, byKind)
+			sys := &System{}
+			for _, port := range confirmed {
+				p := NewDefPort(t.Context(), v6+port, sys, util.Config{})
+				listening, err := p.Listening()
+				assert.NilError(t, err, port)
+				assert.Equal(t, listening, true, port)
+				ips, err := p.IP()
+				assert.NilError(t, err, port)
+				assert.DeepEqual(t, ips, []string{"::"})
+				pids, err := p.PID()
+				assert.NilError(t, err, port)
+				assert.DeepEqual(t, pids, []int{a})
+			}
+			p := NewDefPort(t.Context(), v6+"18699", sys, util.Config{})
+			listening, err := p.Listening()
+			assert.NilError(t, err)
+			assert.Equal(t, listening, false)
+			// The IPv4 keys never error.
+			for _, port := range []string{"18610", "18611", "18613", "18620"} {
+				p := NewDefPort(t.Context(), proto+":"+port, sys, util.Config{})
+				_, err := p.Listening()
+				assert.NilError(t, err, port)
+				_, err = p.IP()
+				assert.NilError(t, err, port)
+			}
+			ips, _ := NewDefPort(t.Context(), proto+":18610", sys, util.Config{}).IP()
+			assert.DeepEqual(t, ips, []string{"0.0.0.0"})
+		})
+
+		t.Run(proto+" listening unconfirmed", func(t *testing.T) {
+			fakeWindowsTables(t, byKind)
+			sys := &System{}
+			for _, port := range listeningUnconfirmed {
+				p := NewDefPort(t.Context(), v6+port, sys, util.Config{})
+				listening, err := p.Listening()
+				assert.Assert(t, errors.Is(err, ErrPortUnconfirmed), "%s: %v", port, err)
+				assert.Equal(t, listening, false, port)
+				// The message names the port and the IPv4 row.
+				assert.Assert(t, strings.Contains(err.Error(), v6+port), err.Error())
+				assert.Assert(t, strings.Contains(err.Error(), ":"+port), err.Error())
+				_, err = p.IP()
+				assert.Assert(t, errors.Is(err, ErrPortUnconfirmed), "%s: %v", port, err)
+				_, err = p.PID()
+				assert.Assert(t, errors.Is(err, ErrPortUnconfirmed), "%s: %v", port, err)
+			}
+		})
+
+		t.Run(proto+" ip and pid unconfirmed, listening confirmed", func(t *testing.T) {
+			fakeWindowsTables(t, byKind)
+			sys := &System{}
+			for _, port := range ipUnconfirmed {
+				p := NewDefPort(t.Context(), v6+port, sys, util.Config{})
+				listening, err := p.Listening()
+				assert.NilError(t, err, port)
+				assert.Equal(t, listening, true, port)
+				_, err = p.IP()
+				assert.Assert(t, errors.Is(err, ErrPortUnconfirmed), "%s: %v", port, err)
+				_, err = p.PID()
+				assert.Assert(t, errors.Is(err, ErrPortUnconfirmed), "%s: %v", port, err)
+			}
+		})
+	}
+
+	// Pins that the rule is Windows-only: the same rows under Linux's shape.
+	t.Run("the same rows under Linux's table shape give no error", func(t *testing.T) {
+		fakeConnections(t, byKind, nil)
+		capturePortLog(t)
+		sys := &System{}
+		for _, port := range []string{"18610", "18611", "18613", "18620", "18621", "18624", "18699"} {
+			p := NewDefPort(t.Context(), "tcp6:"+port, sys, util.Config{})
+			_, err := p.Listening()
+			assert.NilError(t, err, port)
+			_, err = p.IP()
+			assert.NilError(t, err, port)
+			_, err = p.PID()
+			assert.NilError(t, err, port)
+		}
+		listening, _ := NewDefPort(t.Context(), "tcp6:18611", sys, util.Config{}).Listening()
+		assert.Equal(t, listening, false)
+	})
 }

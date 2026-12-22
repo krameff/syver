@@ -1,4 +1,4 @@
-# expect-count: 56
+# expect-count: 57
 # expect-skipped: 2
 ---
 # paths are relative to the goss file that includes the gossfile directive.

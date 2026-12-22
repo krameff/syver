@@ -746,6 +746,13 @@ mount:
       lt: 95
 ```
 
+A path that is not a mount point (on Windows, a drive letter that is not in
+use; Windows `mount:` checks drive letters only, and a folder path is an
+error) reads as `exists: false`, as a missing path
+does for `file`: `exists: false` passes, `exists: true` fails, and the other
+attributes are skipped. A mount that cannot be read, such as one whose usage
+the user running Syver is not allowed to query, errors instead.
+
 On macOS, `opts` and `vfs-opts` are not supported yet: each fails with an error
 (`mount: opts is not supported on macOS yet`) rather than reading an empty list.
 `exists`, `source`, `filesystem` and `usage` work. See
@@ -1143,6 +1150,13 @@ Validates the state of a local port.
     counted for `tcp:N`.
     ([background](https://github.com/goss-org/goss/issues/149))
 
+    On Windows, a socket on `[::]:N` that also accepts IPv4 is listed by
+    Windows in its IPv4 table as well, so it counts for `tcp:N` / `udp:N` with
+    `ip` `0.0.0.0` and for `tcp6:N` / `udp6:N`, with nothing to detect. Windows
+    lists a socket on an IPv4-mapped address like an IPv4 one, so where a
+    `tcp6:N` / `udp6:N` answer depends on telling them apart, the check fails
+    with `unable to confirm`. See [Windows](windows.md#port-on-windows).
+
 The key is `network:port`. The network is one of `tcp`, `tcp6`, `udp` or
 `udp6`, and `tcp4` and `udp4` are accepted as other names for `tcp` and `udp`,
 which mean IPv4 (including the sockets above). A bare port number
@@ -1170,7 +1184,10 @@ port:
     `pid` is only populated when the OS lets syver map the socket back to its
     owning process (this needs the same access as reading `/proc/<pid>/fd` on
     Linux). If the owner can't be resolved, that connection is left out of
-    `pid` rather than reported as PID `0`.
+    `pid` rather than reported as PID `0`. On Windows the owning process is
+    reported for every socket, whether or not syver runs as an administrator;
+    ports opened through HTTP.sys or by the kernel belong to pid `4`, so their
+    `pid` list is `[4]`.
 
 !!! note
     `syver add`/discovery does not auto-populate `pid`, unlike the other
@@ -1183,8 +1200,7 @@ port:
     cannot read the host's listening sockets. On macOS `port:` is not supported
     yet, and every check and `syver add port` fail with `port: not supported on
     macOS yet; Syver does not read the socket table`. See
-    [macOS](macos.md#not-supported-on-macos-yet). On Windows they fail with
-    `not implemented yet`.
+    [macOS](macos.md#not-supported-on-macos-yet).
 
 ### process
 

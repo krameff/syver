@@ -2,7 +2,9 @@ package resource
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"log"
 
 	"github.com/krameff/syver/system"
 	"github.com/krameff/syver/util"
@@ -42,8 +44,11 @@ func init() {
 			// which on its own would let `syver add` write `listening: false`
 			// for a port it never looked at: for a typo such as `tpc:22`
 			// (ErrUnknownPortNetwork), and whenever the socket table cannot be
-			// read, which on macOS and Windows is every time. Refuse every such
-			// error here instead; this closure is reached only by `add`.
+			// read, which on macOS is every time and elsewhere is when the OS
+			// does not return it. On Windows it also covers a tcp6:/udp6: port
+			// whose answer is "unable to confirm" (system.ErrPortUnconfirmed).
+			// Refuse every such error here instead; this closure is reached
+			// only by `add`.
 			if _, err := sysRes.Listening(); err != nil {
 				return nil, err
 			}
@@ -93,7 +98,7 @@ func (p *Port) Validate(ctx context.Context, sys *system.System) []TestResult {
 
 func NewPort(sysPort system.Port, config util.Config) (*Port, error) {
 	port := sysPort.Port()
-	listening, _ := sysPort.Listening()
+	listening, listeningErr := sysPort.Listening()
 	p := &Port{
 		id:        port,
 		Listening: listening,
@@ -103,6 +108,11 @@ func NewPort(sysPort system.Port, config util.Config) (*Port, error) {
 		// asserts nothing and isSet skips it, so writing it out is noise.
 		if ip, err := sysPort.IP(); err == nil && len(ip) > 0 {
 			p.IP = ip
+		} else if listeningErr == nil && errors.Is(err, system.ErrPortUnconfirmed) {
+			// The port is written without its ip, which is not an error;
+			// say so rather than leave the omission silent. When listening
+			// is unconfirmed too, add refuses the port and says why.
+			log.Printf("[WARN] port %s written without ip: %v", port, err)
 		}
 	}
 	// pid is intentionally not auto-populated by discovery/add: process PIDs are

@@ -1,4 +1,4 @@
-# expect-count: 5
+# expect-count: 9
 # expect-skipped is deliberately absent: these fixtures skip a
 # different number of assertions on a real Windows host than when
 # driven from another platform. Seed it from a Windows run only.
@@ -17,19 +17,20 @@
 # "service not found" and wrote nothing. Each command writes to a file of its
 # own under %TEMP% and removes it; cmd's && and || keep pass and fail apart.
 #
-# A group name such as Administrators is not asserted: it still stops autoadd,
-# at the user type ("user: should be user account type, not 4"), as a local
-# account name stops it at the group type. See docs/windows.md.
+# A group name is tried as a user too, and a user name as a group. Before
+# 0.25.0 that stopped autoadd with an error and wrote nothing; each is now
+# added as the one kind of account it is.
 command:
-  # svchost.exe runs on every Windows host. The socket table cannot be read,
-  # so the process is added without its ports, with a warning.
+  # svchost.exe runs on every Windows host, and the one that hosts RpcSs
+  # listens on 135, so the process is added with its ports and no warning.
   "autoadd svchost.exe":
     exit-status: 0
     exec: release\syver-windows-amd64 -g %TEMP%\syver-fixture-autoadd-svchost.yaml autoadd svchost.exe && (del /q %TEMP%\syver-fixture-autoadd-svchost.yaml 2>nul & exit 0) || (del /q %TEMP%\syver-fixture-autoadd-svchost.yaml 2>nul & exit 1)
     stdout:
       - "/Adding Process to .*: svchost.exe/"
+      - "/Adding Port to .*: tcp:135/"
     stderr:
-      - "/without its listening ports/"
+      - "!/without its listening ports/"
     timeout: 30000
   "autoadd nosuchthing9":
     exit-status: 1
@@ -37,4 +38,18 @@ command:
     stderr:
       - "/found no resource matching/"
       - "!/service not found/"
+    timeout: 30000
+  "autoadd Administrators":
+    exit-status: 0
+    exec: release\syver-windows-amd64 -g %TEMP%\syver-fixture-autoadd-group.yaml autoadd Administrators && (del /q %TEMP%\syver-fixture-autoadd-group.yaml 2>nul & exit 0) || (del /q %TEMP%\syver-fixture-autoadd-group.yaml 2>nul & exit 1)
+    stdout:
+      - "/Adding Group to .*: Administrators/"
+      - "!/Adding User/"
+    timeout: 30000
+  "autoadd Guest":
+    exit-status: 0
+    exec: release\syver-windows-amd64 -g %TEMP%\syver-fixture-autoadd-user.yaml autoadd Guest && (del /q %TEMP%\syver-fixture-autoadd-user.yaml 2>nul & exit 0) || (del /q %TEMP%\syver-fixture-autoadd-user.yaml 2>nul & exit 1)
+    stdout:
+      - "/Adding User to .*: Guest/"
+      - "!/Adding Group/"
     timeout: 30000

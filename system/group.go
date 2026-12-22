@@ -38,7 +38,7 @@ func (u *DefGroup) Groupname() string {
 // know it, as the host's directory lookup does. See DefUser.entry.
 func (u *DefGroup) entry() (*user.Group, error) {
 	u.once.Do(func() {
-		u.grp, u.err = user.LookupGroup(u.groupname)
+		u.grp, u.err = lookupGroupAccount(u.groupname)
 		var unknown user.UnknownGroupError
 		if u.err == nil || !errors.As(u.err, &unknown) {
 			return

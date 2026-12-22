@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.25.0 based on krameff/goss v0.6.0 - macOS checks no longer pass unchecked
+## 0.25.0 based on krameff/goss v0.6.0 - macOS checks no longer pass unchecked, `port:` works on Windows
 
 - macOS checks no longer pass when Syver cannot read the answer
   - `service:` on macOS now fails with an error saying it is not supported
@@ -30,25 +30,52 @@
     See macOS in the documentation
   - On every platform, `syver add port` fails when Syver cannot read the
     host's listening sockets, instead of writing `listening: false`; on macOS
-    and Windows that is every time. `syver autoadd <process>` now adds the
+    that is every time. `syver autoadd <process>` now adds the
     process and warns when the sockets cannot be read, instead of stopping
     and writing nothing
   - `syver autoadd` no longer stops at a type the platform cannot read: on
     macOS it warns that ports and services are not supported yet and adds the
-    rest. On Windows, `syver autoadd` stopped for the name of every running
-    process, such as `svchost.exe`, because it could not read the socket
-    table, and for most other names that were not a Windows service with
-    "service not found"; either way it wrote nothing. A process name is now
-    added without its ports, and a name that matches nothing reports that.
-    Some names still fail on Windows: a name that exists as the other kind of
-    account (a group name such as `Administrators`, a local account name such
-    as `Administrator`), which also fails `user:` and `group:` checks and
-    `syver add` instead of reading as absent, and a file path; see Windows in
-    the documentation
+    rest
   - On Linux, `user:` `shell` works on a host whose `/etc/passwd` has comment
     or blank lines; it failed for every account listed after such a line. On
     Windows, `kernel-param:` `value` now fails with "kernel-param is not
     supported on this platform" instead of a path
+- `mount:` can check that a path is not a mount point
+  - `exists: false` on a path that is not a mount point now passes, on Linux
+    and macOS, and on Windows for a drive letter that is not in use (Windows
+    `mount:` checks drive letters only; a folder path is still an error).
+    Earlier
+    releases failed it with "mountpoint not found", so no spec could assert
+    that a path is not mounted. `exists: true` on such a path now fails as an
+    ordinary check, and the other attributes are skipped, as they are for a
+    missing file. A mount that cannot be read still fails with an error
+- Windows: `port:` works, and `autoadd` and account names of the other kind no
+  longer fail
+  - `port:` `listening`, `ip` and `pid` agree with `netstat -ano`, for an
+    administrator or a standard user. Earlier releases failed every `port:`
+    check with `not implemented yet`, `syver add port` wrote `listening:
+    false` for every port, and `syver autoadd <process>` stopped and wrote
+    nothing
+  - A program listening on all addresses in both families counts for both
+    `tcp:N` (`0.0.0.0`) and `tcp6:N` (`::`), as on Linux. Where a `tcp6:N` or
+    `udp6:N` answer would depend on whether an IPv4 socket is really IPv6 on
+    an IPv4-mapped address, which Windows does not say, the check fails with
+    `unable to confirm`
+  - A socket table Windows does not return fails every `port:` check with an
+    error naming it
+  - `syver autoadd` stopped for the name of every running process, such as
+    `svchost.exe`, because it could not read the socket table, and for most
+    other names that were not a Windows service with "service not found";
+    either way it wrote nothing. A process name is now added with its
+    listening ports, a group or account name is added as the kind of account
+    it is, and a name that matches nothing reports that. A file path still
+    fails; see Windows in the documentation
+  - `user:` and `group:` read a name that belongs to the other kind of
+    account as absent, so `user: Administrators: {exists: false}` and
+    `group: Administrator: {exists: false}` pass. Earlier releases failed
+    them with "should be user account type" or "should be group account
+    type", and `syver add user` with a group name, or `syver add group` with
+    an account name, failed instead of writing `exists: false`
 - The FIPS 140-3 builds are unchanged: they are still built with the Go
   Cryptographic Module v1.26.0 (CMVP certificate #5581)
 

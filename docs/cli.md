@@ -347,7 +347,8 @@ Will automatically add the following matching resources:
 * `package` - not on a host where no package manager is detected; on a Mac, a
   Homebrew alias is left out with a warning naming the formula
 * `port`
-* `process` - Also adding any ports it's listening to (if run as root). If
+* `process` - Also adding any ports it's listening to (on Linux, the ports of
+  another user's process need root; on Windows, any account sees them). If
   Syver cannot read the host's listening sockets, it adds the process without
   them and says so.
 * `service`

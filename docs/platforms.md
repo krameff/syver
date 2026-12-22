@@ -79,9 +79,10 @@ This matrix attempts to track parity across platforms.
       `mode`, `uid` and `gid` (Windows identifies accounts by SID), `shell`,
       `kernel-param:`, `masked` and `runlevels`, and `mount:` `opts`,
       `vfs-opts` and `source`.
-    * `port:` errors with `not implemented yet`, so the `port:` fixture is
-      skipped. `package:` has no Windows backend, and `process:` `status`
-      errors.
+    * `package:` has no Windows backend, and `process:` `status` errors.
+      `port:` `tcp6:` and `udp6:` checks fail with `unable to confirm` where
+      Windows does not say whether a socket is IPv6 on an IPv4-mapped address
+      (see [Windows](windows.md#port-on-windows)).
     * As a standard user, a check that needs a read Windows refuses that user
       (the owner of another account's process, a service whose permissions
       exclude standard users) fails with `Access is denied`, as `sc.exe` does for the
@@ -169,9 +170,9 @@ This matrix attempts to track parity across platforms.
 |                     | allow               | {{ fully_supported }}   | {{ n_a }}              | {{ n_a }}               |
 |                     | versions            | {{ fully_supported }}   | {{ n_a }}              | {{ n_a }}               |
 |                     | version-match       | {{ fully_supported }}   | {{ n_a }}              | {{ n_a }}               |
-| **port**            |                     | {{ fully_supported }}   | {{ not_implemented }}  | {{ not_implemented }}   |
-|                     | listening           | {{ fully_supported }}   | {{ not_implemented }}  | {{ not_implemented }}   |
-|                     | ip                  | {{ fully_supported }}   | {{ not_implemented }}  | {{ not_implemented }}   |
+| **port**            |                     | {{ fully_supported }}   | {{ not_implemented }}  | {{ fully_supported }}   |
+|                     | listening           | {{ fully_supported }}   | {{ not_implemented }}  | {{ fully_supported }}   |
+|                     | ip                  | {{ fully_supported }}   | {{ not_implemented }}  | {{ fully_supported }}   |
 | **process**         |                     | {{ fully_supported }}   | {{ work_partially }}   | {{ work_partially }}    |
 |                     | running             | {{ fully_supported }}   | {{ fully_supported }}  | {{ fully_supported }}   |
 |                     | status              | {{ fully_supported }}   | {{ work_partially }}   | {{ not_implemented }}   |
@@ -370,15 +371,19 @@ explicit error instead:
 
 In 0.25.0:
 
-* `syver add port` fails with `not implemented yet` instead of writing
-  `listening: false`: Windows cannot read the socket table.
-* `syver autoadd <process>` adds the process without its listening ports, and
-  warns, instead of stopping and writing nothing.
+* `port:` works: `listening`, `ip` and `pid`, for every account. Earlier
+  releases failed every check with `not implemented yet`, `syver add port`
+  wrote `listening: false` for every port, and `syver autoadd <process>`
+  stopped and wrote nothing.
 * `syver autoadd` with a name that is not a Windows service no longer stops with
   `service not found`: the service type is skipped and the other types are
   tried. A name that matches nothing ends with `autoadd found no resource
-  matching "<name>"`. A group name, a local account name and a file path still
-  stop `autoadd`; see [Windows](windows.md#autoadd-on-windows).
+  matching "<name>"`. A file path still stops `autoadd`; see
+  [Windows](windows.md#autoadd-on-windows).
+* `user:` and `group:` read a name that exists as the other kind of account,
+  such as a group name under `user:`, as absent, and `syver add` and `syver
+  autoadd` accept it. They failed with `should be user account type` or
+  `should be group account type`, even for `exists: false`.
 * `kernel-param:` `value` fails with `kernel-param is not supported on this
   platform (no /proc/sys); on Windows use registry: instead` instead of an
   error naming a `\proc\sys` path.
@@ -415,10 +420,11 @@ pull request, and every push to `main` or `devel`, that changes more than
 documentation, and passes. `autoadd` is *partial* on both. On macOS it adds processes
 without their ports, users and groups, with a warning for the port and service
 types (fixture: `autoadd launchd` and `autoadd _www`). On Windows it adds
-services and processes, the latter without their ports, and reports a name that
-matches nothing; a group name, a local account name and a file path still stop
-it (fixture: `autoadd svchost.exe` and `autoadd nosuchthing9`). `render` has a
-fixture on macOS only; on Windows it was measured working, not automated.
+services, processes with their listening ports, groups and users, and reports a
+name that matches nothing; a file path still stops it (fixture: `autoadd
+svchost.exe`, `autoadd Administrators`, `autoadd Guest` and `autoadd
+nosuchthing9`). `render` has a fixture on macOS only; on Windows it was
+measured working, not automated.
 
 **Check rather than trust this table.** The workflow derives its target from
 `go env`, so reading the workflow tells you a lane is wired up, not that it ran.
