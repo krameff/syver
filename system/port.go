@@ -41,8 +41,10 @@ var ErrUnknownPortNetwork = errors.New("unknown port network")
 // portNetworks maps each network a spec may name to the GetPorts key prefix
 // that holds its listeners. "tcp4" and "udp4" are aliases, not approximations:
 // GetPorts fills "tcp" and "udp" from the IPv4-only queries, plus two kinds of
-// IPv6 socket that accept IPv4 too: a dual-stack [::] socket (addDualStack)
-// and a socket on an IPv4-mapped address, ::ffff:a.b.c.d (addMapped).
+// IPv6 socket that accept IPv4 too: a dual-stack [::] socket (addDualStack,
+// where the OS lists it in the IPv6 table alone: Linux; Windows lists it in the
+// IPv4 table itself) and a socket on an IPv4-mapped address, ::ffff:a.b.c.d
+// (addMapped).
 var portNetworks = map[string]string{
 	"tcp": "tcp", "tcp4": "tcp", "tcp6": "tcp6",
 	"udp": "udp", "udp4": "udp", "udp6": "udp6",
@@ -100,12 +102,18 @@ func (p *DefPort) Listening() (bool, error) {
 	if _, ok := p.sysPorts[p.key]; ok {
 		return true, nil
 	}
+	if rows := p.unconfirmed(); len(rows) > 0 {
+		return false, p.unconfirmedErr(rows[0])
+	}
 	return false, nil
 }
 
 func (p *DefPort) IP() ([]string, error) {
 	if p.err != nil {
 		return nil, p.err
+	}
+	if rows := p.unconfirmed(); len(rows) > 0 {
+		return nil, p.unconfirmedErr(rows[0])
 	}
 	var ips []string
 	for _, entry := range p.sysPorts[p.key] {
@@ -122,6 +130,9 @@ func (p *DefPort) PID() ([]int, error) {
 	if p.err != nil {
 		return nil, p.err
 	}
+	if rows := p.unconfirmed(); len(rows) > 0 {
+		return nil, p.unconfirmedErr(rows[0])
+	}
 	var pids []int
 	for _, entry := range p.sysPorts[p.key] {
 		if entry.Pid == 0 {
@@ -132,9 +143,74 @@ func (p *DefPort) PID() ([]int, error) {
 	return pids, nil
 }
 
+// ErrPortUnconfirmed is returned for an IPv6 port key on Windows when the
+// answer Linux would give depends on whether a socket in the IPv4 table is an
+// IPv6 socket on an IPv4-mapped address, which Windows does not say.
+var ErrPortUnconfirmed = errors.New("unable to confirm")
+
+// unconfirmed returns the rows of the IPv4 key that might be IPv6 sockets on an
+// IPv4-mapped address, for a DefPort on an IPv6 key (tcp6:N, udp6:N). Linux
+// lists such a socket under the IPv6 key as well; Windows lists it in the IPv4
+// table only, exactly like a plain IPv4 socket, so a row of the IPv4 key is
+// unconfirmed unless it is explained: a 0.0.0.0 row whose pid also owns a "::"
+// row of this key (the IPv4 half of a dual-stack socket, or the IPv4 socket of
+// a program that opened one socket per family). Each "::" row explains at most
+// one 0.0.0.0 row. One case this gets wrong: a process holding an IPv6-only
+// [::]:N socket and an IPv4-mapped [::ffff:0.0.0.0]:N socket gives the same
+// rows as a dual-stack socket, so the 0.0.0.0 row is taken as explained.
+//
+// It returns nil for an IPv4 key, and everywhere but Windows.
+func (p *DefPort) unconfirmed() []net.ConnectionStat {
+	if !windowsTables {
+		return nil
+	}
+	var v4key string
+	switch {
+	case strings.HasPrefix(p.key, "tcp6:"):
+		v4key = "tcp:" + strings.TrimPrefix(p.key, "tcp6:")
+	case strings.HasPrefix(p.key, "udp6:"):
+		v4key = "udp:" + strings.TrimPrefix(p.key, "udp6:")
+	default:
+		return nil
+	}
+	v6rows := p.sysPorts[p.key]
+	used := make([]bool, len(v6rows))
+	var rows []net.ConnectionStat
+	for _, r4 := range p.sysPorts[v4key] {
+		if r4.Laddr.IP == "0.0.0.0" {
+			explained := false
+			for i, r6 := range v6rows {
+				if !used[i] && r6.Laddr.IP == "::" && r6.Pid == r4.Pid {
+					used[i], explained = true, true
+					break
+				}
+			}
+			if explained {
+				continue
+			}
+		}
+		rows = append(rows, r4)
+	}
+	return rows
+}
+
+// unconfirmedErr is the error for the IPv4 row r that keeps p's answer from
+// being confirmed.
+func (p *DefPort) unconfirmedErr(r net.ConnectionStat) error {
+	return fmt.Errorf("port %s: %w: Windows lists %s:%d in its IPv4 table only, and does not say "+
+		"whether that socket is IPv4 or IPv6 on an IPv4-mapped address (::ffff:%s), "+
+		"which Linux also lists under %s",
+		p.port, ErrPortUnconfirmed, r.Laddr.IP, r.Laddr.Port, r.Laddr.IP, p.port)
+}
+
 // connectionsByKind is indirected through a package-level var so tests can
-// substitute canned data without touching the real OS connection table.
-var connectionsByKind = net.ConnectionsWithoutUids
+// substitute canned data without touching the real OS connection table. Its
+// default is the OS's reader: port_conns_windows.go and port_conns_other.go.
+var connectionsByKind = defaultConnections
+
+// windowsTables is osTablesLikeWindows, indirected so the fake-table tests keep
+// Linux's table shape on every OS and a Windows-shaped test can turn it on.
+var windowsTables = osTablesLikeWindows
 
 // socketTableReadable is portsSupported (port_darwin.go, port_other.go),
 // indirected so a test that fakes connectionsByKind also runs on macOS, whose
@@ -144,8 +220,14 @@ var socketTableReadable = portsSupported
 // GetPorts returns the set of listening TCP/UDP ports known to the OS's
 // connection-table backend. The "tcp" and "udp" keys also hold the IPv6
 // sockets that accept IPv4: dual-stack [::] sockets, as 0.0.0.0, and sockets
-// on an IPv4-mapped address, as that IPv4 address. Failures from individual protocol lookups are
-// joined and returned rather than silently discarded: a missing/unreadable
+// on an IPv4-mapped address, as that IPv4 address. On Windows the IPv4 table
+// already lists a dual-stack [::] socket as 0.0.0.0 and leaves an IPv6-only one
+// out, so nothing is added for it (addDualStack does not run), and an
+// IPv4-mapped socket is in the IPv4 table only (DefPort deals with the IPv6
+// keys: unconfirmed). Failures from individual protocol lookups are
+// joined and returned rather than silently discarded. On Windows a socket table
+// that cannot be read is an error, so the check fails instead of reading the
+// table as empty. On Linux a missing/unreadable
 // /proc/net/{tcp,udp}{,6} file is treated as "no ports" with no error, but a
 // file that's readable yet contains a line that can't be parsed (e.g. an
 // unexpected IP/port encoding) does return an error, which would otherwise
@@ -180,8 +262,10 @@ func GetPorts() (map[string][]net.ConnectionStat, error) {
 	addConns("udp4", "udp", false)
 	addConns("udp6", "udp6", false)
 
-	addDualStack(ports, "tcp", "tcp6", protoTCP)
-	addDualStack(ports, "udp", "udp6", protoUDP)
+	if !windowsTables {
+		addDualStack(ports, "tcp", "tcp6", protoTCP)
+		addDualStack(ports, "udp", "udp6", protoUDP)
+	}
 	addMapped(ports, "tcp", "tcp6")
 	addMapped(ports, "udp", "udp6")
 
@@ -208,7 +292,8 @@ const (
 // substitute canned states without asking the kernel.
 var wildcardV6OnlyFn = wildcardV6Only
 
-// addDualStack counts a dual-stack socket for its IPv4 key. On Linux a socket
+// addDualStack counts a dual-stack socket for its IPv4 key. It runs only where
+// the OS lists such a socket in the IPv6 table alone: on Linux a socket
 // on [::] with IPV6_V6ONLY=0 also accepts IPv4, but the kernel lists it only
 // in the IPv6 table. For every port in v6 with such a socket, a copy of each
 // [::] entry is added under v4 with the address 0.0.0.0, unless v4 already

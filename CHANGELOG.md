@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.25.0 based on krameff/goss v0.6.0 - macOS checks no longer pass unchecked
+## 0.25.0 based on krameff/goss v0.6.0 - macOS checks no longer pass unchecked, `port:` works on Windows
 
 - macOS checks no longer pass when Syver cannot read the answer
   - `service:` on macOS now fails with an error saying it is not supported
@@ -30,7 +30,7 @@
     See macOS in the documentation
   - On every platform, `syver add port` fails when Syver cannot read the
     host's listening sockets, instead of writing `listening: false`; on macOS
-    and Windows that is every time. `syver autoadd <process>` now adds the
+    that is every time. `syver autoadd <process>` now adds the
     process and warns when the sockets cannot be read, instead of stopping
     and writing nothing
   - `syver autoadd` no longer stops at a type the platform cannot read: on
@@ -39,7 +39,7 @@
     process, such as `svchost.exe`, because it could not read the socket
     table, and for most other names that were not a Windows service with
     "service not found"; either way it wrote nothing. A process name is now
-    added without its ports, a group or account name is added as the kind of
+    added with its listening ports, a group or account name is added as the kind of
     account it is, and a name that matches nothing reports that. A file path
     still fails on Windows; see Windows in the documentation
   - On Windows, `user:` and `group:` read a name that belongs to the other
@@ -59,6 +59,19 @@
     that a path is not mounted. `exists: true` on such a path now fails as an
     ordinary check, and the other attributes are skipped, as they are for a
     missing file. A mount that cannot be read still fails with an error
+- `port:` works on Windows
+  - `listening`, `ip` and `pid` agree with `netstat -ano`, for an
+    administrator or a standard user. Earlier releases failed every `port:`
+    check with `not implemented yet`, `syver add port` wrote `listening:
+    false` for every port, and `syver autoadd <process>` stopped and wrote
+    nothing
+  - A program listening on all addresses in both families counts for both
+    `tcp:N` (`0.0.0.0`) and `tcp6:N` (`::`), as on Linux. Where a `tcp6:N` or
+    `udp6:N` answer would depend on whether an IPv4 socket is really IPv6 on
+    an IPv4-mapped address, which Windows does not say, the check fails with
+    `unable to confirm`
+  - A socket table Windows does not return fails every `port:` check with an
+    error naming it
 - The FIPS 140-3 builds are unchanged: they are still built with the Go
   Cryptographic Module v1.26.0 (CMVP certificate #5581)
 

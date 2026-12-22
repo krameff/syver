@@ -137,7 +137,7 @@ func TestAutoAddSkipsTypesThePlatformCannotRead(t *testing.T) {
 
 // When the socket table cannot be read, `syver autoadd <process>` adds the
 // process, warns once that its ports were left out, and does not fail. Before,
-// it stopped and wrote nothing, which on macOS and Windows was every time.
+// it stopped and wrote nothing, which on macOS was every time.
 // Linux only: the process name is read from /proc/self/comm, as
 // TestAutoAddProcessWritesMappedPortUnderBothKeys does.
 //

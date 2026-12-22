@@ -259,7 +259,7 @@ func autoAddResource(fileName string, syverConfig SyverConfig, key string, c *ut
 			found = true
 			resourcePrint(fileName, res, c.AnnounceToCLI)
 			// The process matched, so it stays added even when the socket
-			// table cannot be read (on macOS and Windows, always): say so and
+			// table cannot be read (on macOS, always): say so and
 			// skip only the ports. A partial table is never used.
 			ports, err := listPorts()
 			if err != nil {

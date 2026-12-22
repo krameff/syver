@@ -1,4 +1,4 @@
-# expect-count: 8
+# expect-count: 9
 # expect-skipped is deliberately absent: these fixtures skip a
 # different number of assertions on a real Windows host than when
 # driven from another platform. Seed it from a Windows run only.
@@ -20,14 +20,18 @@ command:
     - "Adding Addr"
     stderr: []
     timeout: 30000
-  # Windows cannot read the socket table (gopsutil: "not implemented yet"),
-  # so add refuses instead of writing listening: false. cmd's && and || keep
-  # pass and fail apart while the temp file is removed either way.
+  # RpcSs listens on 135 on every Windows host, so add writes what it read:
+  # listening: true and the address. type prints what was written. cmd's && and
+  # || keep pass and fail apart while the temp file is removed either way.
   "add port tcp:135":
-    exit-status: 1
-    exec: release\syver-windows-amd64 -g %TEMP%\syver-fixture-add-port.yaml add port tcp:135 && (del /q %TEMP%\syver-fixture-add-port.yaml 2>nul & exit 0) || (del /q %TEMP%\syver-fixture-add-port.yaml 2>nul & exit 1)
+    exit-status: 0
+    exec: release\syver-windows-amd64 -g %TEMP%\syver-fixture-add-port.yaml add port tcp:135 && type %TEMP%\syver-fixture-add-port.yaml && (del /q %TEMP%\syver-fixture-add-port.yaml 2>nul & exit 0) || (del /q %TEMP%\syver-fixture-add-port.yaml 2>nul & exit 1)
+    stdout:
+    - "/Adding Port to .*: tcp:135/"
+    - "listening: true"
+    - "- 0.0.0.0"
     stderr:
-    - "/not implemented yet/"
+    - "!/not implemented yet/"
     timeout: 30000
   # A name that exists as the other kind of account is recorded as absent,
   # as a name that does not exist is. type prints what was written.

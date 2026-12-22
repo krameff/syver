@@ -1,4 +1,4 @@
-# expect-count: 65
+# expect-count: 68
 # This fixture AGGREGATES the others, so its count is the sum of theirs and it
 # must be updated whenever any included fixture grows. It went 54 -> 61 on
 # 2026-09-21: file.goss.yaml gained 4 assertions (FEAT-016, owner and ACLs) and
@@ -7,7 +7,7 @@
 # user.goss.yaml gained a groups assertion; re-measure on Windows. 62 -> 64 for
 # 0.25.0: user.goss.yaml and group.goss.yaml each gained a name of the other
 # kind of account. 64 -> 65 for 0.25.0: mount.goss.yaml gained an absent drive
-# letter.
+# letter. 65 -> 68 for 0.25.0: port.goss.yaml is no longer skipped.
 # expect-skipped is deliberately absent: these fixtures skip a
 # different number of assertions on a real Windows host than when
 # driven from another platform. Seed it from a Windows run only.

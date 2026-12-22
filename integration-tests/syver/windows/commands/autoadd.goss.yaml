@@ -21,15 +21,16 @@
 # 0.25.0 that stopped autoadd with an error and wrote nothing; each is now
 # added as the one kind of account it is.
 command:
-  # svchost.exe runs on every Windows host. The socket table cannot be read,
-  # so the process is added without its ports, with a warning.
+  # svchost.exe runs on every Windows host, and the one that hosts RpcSs
+  # listens on 135, so the process is added with its ports and no warning.
   "autoadd svchost.exe":
     exit-status: 0
     exec: release\syver-windows-amd64 -g %TEMP%\syver-fixture-autoadd-svchost.yaml autoadd svchost.exe && (del /q %TEMP%\syver-fixture-autoadd-svchost.yaml 2>nul & exit 0) || (del /q %TEMP%\syver-fixture-autoadd-svchost.yaml 2>nul & exit 1)
     stdout:
       - "/Adding Process to .*: svchost.exe/"
+      - "/Adding Port to .*: tcp:135/"
     stderr:
-      - "/without its listening ports/"
+      - "!/without its listening ports/"
     timeout: 30000
   "autoadd nosuchthing9":
     exit-status: 1

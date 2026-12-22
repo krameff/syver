@@ -101,8 +101,9 @@ The legacy `GOSS_*` names are still honoured, and an exported-but-empty
 
 `file:` (existence, contents, size, `owner`, `group`, `acl`, `acl-sid`),
 `command:`, `http:`, `dns:`, `addr:`, `process:` (`running` and `user`, but not
-`status`), `service:`, `registry:`, `mount:` (drive letters), `exists` on
-`user:`, `group:` and `interface:`, and `groups` on `user:`.
+`status`), `service:`, `registry:`, `mount:` (drive letters), `port:`
+(`listening`, `ip` and `pid`), `exists` on `user:`, `group:` and `interface:`,
+and `groups` on `user:`.
 
 **`file:` reports permissions through `acl` and `acl-sid`, not `mode`.** Each
 element is one ACE spelled as `icacls` prints it, so a failure can be compared
@@ -225,6 +226,125 @@ not, and treats `\` as a separator rather than an escape. See
 [gossfile](gossfile.md#glob) for how to write a Windows pattern inside a
 template string.
 
+### `port:` on Windows
+
+Syver reads the same tables as `netstat -ano`, for an administrator and for a
+standard user, and gives the answer Linux gives for the same sockets. `tcp:N`
+and `udp:N` agree with netstat's IPv4 rows, and `tcp6:N` and `udp6:N` agree with
+its IPv6 rows, except where Windows cannot say (below).
+
+A check that passes on a default Windows install, where the RPC endpoint mapper
+listens on 135 in both families:
+
+<!-- example: port-win-rpc -->
+```yaml
+port:
+  tcp:135:
+    listening: true
+    ip:
+    - 0.0.0.0
+  tcp6:135:
+    listening: true
+    ip:
+    - '::'
+```
+
+A program listening on all addresses in both families (Go's default listener,
+.NET `DualMode`, or two sockets, as RPC uses on 135) counts for `tcp:N` with
+`ip` `0.0.0.0` and for `tcp6:N` with `ip` `::`, as on Linux. This is what `syver
+add port tcp:8080 tcp6:8080` writes for such a program:
+
+<!-- example: port-win-dualstack -->
+```yaml
+port:
+  tcp:8080:
+    listening: true
+    ip:
+    - 0.0.0.0
+  tcp6:8080:
+    listening: true
+    ip:
+    - '::'
+```
+
+A socket on `[::]` that accepts IPv6 only counts for `tcp6:N` only. For a
+program on `[::]:8081` that accepts IPv6 only, `syver add port tcp:8081
+tcp6:8081` writes:
+
+<!-- example: port-win-v6only -->
+```yaml
+port:
+  tcp:8081:
+    listening: false
+  tcp6:8081:
+    listening: true
+    ip:
+    - '::'
+```
+
+`pid` is the process that owns the socket, for every account. A port opened
+through HTTP.sys (WinRM on 5985 and 5986, IIS sites, and other `http.sys`
+services) or by the kernel (SMB on 445) belongs to the System process, pid `4`,
+as netstat shows. So `pid:` on such a port is `4`, and `syver autoadd` of the
+service's process (for example `svchost.exe` or `w3wp.exe`) does not add those
+ports.
+
+**`unable to confirm`.** Linux also lists a socket on an IPv4-mapped address
+(`[::ffff:127.0.0.1]`) under `tcp6:N`. Windows lists such a socket only in its
+IPv4 table, exactly like a plain IPv4 socket, so it cannot say which one a row
+is. When the `tcp6:N` (or `udp6:N`) answer depends on that, the check fails with
+`unable to confirm` and names the IPv4 row, instead of guessing. In practice:
+
+* `tcp6:N` with `listening: false` fails this way when a program listens on N
+  over IPv4 only.
+* `ip` or `pid` on `tcp6:N` fails this way when port N also has an IPv4 listener
+  other than a `0.0.0.0` listener paired with a `[::]` listener of the same
+  program (the IPv4 half of a dual-stack socket, or a separate IPv4 socket, as
+  RPC uses on 135).
+* `syver add port tcp6:N` refuses when `listening` cannot be confirmed. When
+  only `ip` cannot be, `syver add` and `syver autoadd` write `listening: true`
+  without `ip` and print a warning saying why.
+
+Check `tcp:N` for such a port. For a program listening on `127.0.0.1:8080` and
+nothing else, the check below fails, and `syver validate` reports the text in
+the comment:
+
+<!-- example: port-win-unconfirmed -->
+```yaml
+port:
+  tcp6:8080:
+    listening: false
+# syver validate fails the check with:
+#   port tcp6:8080: unable to confirm: Windows lists 127.0.0.1:8080 in its
+#   IPv4 table only, and does not say whether that socket is IPv4 or IPv6 on
+#   an IPv4-mapped address (::ffff:127.0.0.1), which Linux also lists under
+#   tcp6:8080
+```
+
+**Checking a result.** `netstat -ano` is the cross-check. It works for a
+standard user and lists one row per table. Match the local-address column only,
+so connections whose remote port is 8080 are left out, and never match the state
+column, whose words are translated on non-English Windows:
+
+<!-- example: port-win-netstat -->
+```powershell
+netstat -ano | Select-String '^\s*(TCP|UDP)\s+(0\.0\.0\.0|\[::\]):8080\s'
+```
+
+A program that accepts both families shows a `0.0.0.0:8080` and a `[::]:8080`
+row, matching `tcp:8080` and `tcp6:8080`. `Get-NetTCPConnection` and
+`Get-NetUDPEndpoint` show a socket that accepts both families as a single `::`
+row, and over a remote session such as WinRM they need an administrator (as a
+standard user they fail with `Cannot connect to CIM server. Access denied`), so
+use netstat to compare.
+
+`listening` means the socket is in that table. Whether Windows Firewall admits a
+client is a separate question; `addr:` checks reachability.
+
+If Windows does not return a socket table, every `port:` check fails with an
+error naming the table, and `syver add port` refuses. A `listening: false` check
+never passes on a table syver could not read.
+
 ## What does not, and why
 
 Some of these are permanent. Knowing which is which saves you filing a bug or
@@ -281,14 +401,6 @@ Add/Remove Programs registry hives is planned.
 `package inventory is supported on Linux only (rpm, dpkg, apk, pacman)`, and
 `syver add pkg-baseline` fails with the same error, even with `--package`.
 
-**`port:`.** Every assertion errors with `not implemented yet`. gopsutil ships
-a Windows backend for connection enumeration, so this one looked like it might
-already work and nobody had checked; measured on Windows Server 2025 on
-2026-09-09, it does not. The fixture stays skipped because un-skipping it would
-fail rather than reveal anything new. `syver add port` fails with the same
-error rather than writing `listening: false`, and `syver autoadd <process>`
-adds the process without its listening ports, with a warning saying so.
-
 **`mount:`.** Works for drive letters. `exists`, `filesystem` and `usage` are
 supported; `opts`, `vfs-opts` and `source` have no Windows meaning and error
 rather than answering with an empty value.
@@ -316,7 +428,10 @@ rather than answering with an empty value.
 `syver autoadd` tries each name as every type it can add. On Windows it works
 for a service name, for a group or account name, which is added as the one
 kind of account it is, and for the name of a running process (`svchost.exe`),
-which is added without its listening ports, with a warning. A name that
+which is added with its listening ports. A `tcp6:` or `udp6:` port is written
+without `ip`, with a warning, when Windows cannot confirm it (see [`port:` on
+Windows](#port-on-windows)); if a socket table cannot be read, the process is
+added without its ports, with a warning. A name that
 matches nothing ends with `autoadd found no resource matching "<name>"`.
 Before 0.25.0, a running process's name stopped `autoadd` because it could not
 read the socket table (`not implemented yet`), and most other names that were
@@ -339,11 +454,11 @@ That directive is checked on every run, so it cannot drift from the fixture
 silently.
 
 A passing Windows run covers less than it looks like, and the honest position is
-that two fixtures assert nothing at all.
+that one fixture asserts nothing at all (`package`).
 
 | Fixture | Live entries | Assertions | Notes |
 | --- | --- | --- | --- |
-| `gossfile` | 13 of 13 | 65 | aggregate of the others, so its count is the sum of theirs |
+| `gossfile` | 13 of 13 | 68 | aggregate of the others, so its count is the sum of theirs |
 | `command` | 6 of 6 | 18 | |
 | `registry` | 12 of 15 | 20 | 3 skipped: one GPO-delivered, two Defender view-difference |
 | `file` | 3 of 3 | 11 | includes an absent-file case, and owner plus `acl`/`acl-sid` on a system path |
@@ -356,12 +471,12 @@ that two fixtures assert nothing at all.
 | `mount` | 2 of 2 | 4 | drive letter `c:`, and an absent-letter case |
 | `service` | 2 of 2 | 9 | the six SCM attributes, and a real MULTI_SZ dependency list |
 | `user` | 3 of 3 | 4 | includes an absent-account case, a group name (`Administrators`) read as absent, and `groups` on `Guest` |
-| `add` | 4 of 4 | 8 | `add addr`, `add port` refusing rather than writing `listening: false`, and `add user` / `add group` with a name of the other kind writing `exists: false` |
+| `add` | 4 of 4 | 9 | `add addr`, `add port tcp:135` writing what it read, and `add user` / `add group` with a name of the other kind writing `exists: false` |
 | `help`, `validate` | 1 of 1 each | 2 each | CLI command fixtures |
-| `autoadd` | 4 of 4 | 9 | a process (`svchost.exe`), a group (`Administrators`), a user (`Guest`) and a name that matches nothing |
+| `autoadd` | 4 of 4 | 9 | a process (`svchost.exe`) with its ports, a group (`Administrators`), a user (`Guest`) and a name that matches nothing |
 | `package` | **0 of 1** | 2 | asserts nothing |
 | `pkg-baseline` | 1 of 1 | 2 | asserts the unsupported error: both results must fail, never skip or pass |
-| `port` | **0 of 1** | 2 | asserts nothing |
+| `port` | 3 of 3 | 5 | both families on 135, and a closed port |
 | `kernel-param` | **not run at all** | | excluded by filename; nothing to assert |
 
 **"Assertions" is not the same as "assertions that ran."** A resource whose
@@ -524,10 +639,10 @@ being checked.
   Before 0.16.0 it failed for that account with `lookupGroupId: should be group
   account type, not 10`, and `syver add user` left `groups` out. Other accounts
   report the same list as before.
-* `syver add port` fails with `not implemented yet` instead of writing
-  `listening: false` (0.25.0).
-* `syver autoadd <process>` adds the process without its listening ports, and
-  warns, instead of stopping and writing nothing (0.25.0).
+* `port:` works: `listening`, `ip` and `pid`, for every account. Earlier
+  releases failed every check with `not implemented yet`, `syver add port`
+  wrote `listening: false` for every port, and `syver autoadd <process>`
+  stopped and wrote nothing (0.25.0).
 * `syver autoadd` with a name that is neither a service nor a running process
   no longer stops with `service not found` (0.25.0). See [`autoadd` on Windows](#autoadd-on-windows)
   for the names that still stop it.
