@@ -76,6 +76,8 @@
     them with "should be user account type" or "should be group account
     type", and `syver add user` with a group name, or `syver add group` with
     an account name, failed instead of writing `exists: false`
+- The release build uses GoReleaser 2.20.5 (was 2.20.3), which keeps more
+  kinds of secret out of its build logs. The released files are unchanged
 - The FIPS 140-3 builds are unchanged: they are still built with the Go
   Cryptographic Module v1.26.0 (CMVP certificate #5581)
 
