@@ -285,7 +285,8 @@ port:
 `pid` is the process that owns the socket, for every account. A port opened
 through HTTP.sys (WinRM on 5985 and 5986, IIS sites, and other `http.sys`
 services) or by the kernel (SMB on 445) belongs to the System process, pid `4`,
-as netstat shows. So `pid:` on such a port is `4`, and `syver autoadd` of the
+as netstat shows. So `pid` on such a port lists `4` (`pid: [4]`; `pid` is a
+list), and `syver autoadd` of the
 service's process (for example `svchost.exe` or `w3wp.exe`) does not add those
 ports.
 
@@ -295,15 +296,17 @@ IPv4 table, exactly like a plain IPv4 socket, so it cannot say which one a row
 is. When the `tcp6:N` (or `udp6:N`) answer depends on that, the check fails with
 `unable to confirm` and names the IPv4 row, instead of guessing. In practice:
 
-* `tcp6:N` with `listening: false` fails this way when a program listens on N
-  over IPv4 only.
-* `ip` or `pid` on `tcp6:N` fails this way when port N also has an IPv4 listener
-  other than a `0.0.0.0` listener paired with a `[::]` listener of the same
-  program (the IPv4 half of a dual-stack socket, or a separate IPv4 socket, as
-  RPC uses on 135).
-* `syver add port tcp6:N` refuses when `listening` cannot be confirmed. When
-  only `ip` cannot be, `syver add` and `syver autoadd` write `listening: true`
-  without `ip` and print a warning saying why.
+* `listening` on `tcp6:N`, whether the check expects `true` or `false`, fails
+  this way when a program listens on N over IPv4 only.
+* `ip` or `pid` on `tcp6:N` fails this way when port N has an IPv4 listener
+  that cannot be paired with a `[::]` listener. A `0.0.0.0` listener and a
+  `[::]` listener of the same program pair up, so they never cause it: that
+  covers a dual-stack socket and a program with one socket per family, such as
+  RPC on 135, whose `tcp6:135` check passes.
+* `syver add port tcp6:N` refuses when `listening` cannot be confirmed, and then
+  writes nothing for any port named in the same command. When only `ip` cannot
+  be confirmed, `syver add` and `syver autoadd` write `listening: true` without
+  `ip` and print a warning saying why.
 
 Check `tcp:N` for such a port. For a program listening on `127.0.0.1:8080` and
 nothing else, the check below fails, and `syver validate` reports the text in
@@ -328,7 +331,7 @@ column, whose words are translated on non-English Windows:
 
 <!-- example: port-win-netstat -->
 ```powershell
-netstat -ano | Select-String '^\s*(TCP|UDP)\s+(0\.0\.0\.0|\[::\]):8080\s'
+netstat -ano | Select-String '^\s*(TCP|UDP)\s+\S+:8080\s'
 ```
 
 A program that accepts both families shows a `0.0.0.0:8080` and a `[::]:8080`
@@ -644,8 +647,8 @@ being checked.
   wrote `listening: false` for every port, and `syver autoadd <process>`
   stopped and wrote nothing (0.25.0).
 * `syver autoadd` with a name that is neither a service nor a running process
-  no longer stops with `service not found` (0.25.0). See [`autoadd` on Windows](#autoadd-on-windows)
-  for the names that still stop it.
+  no longer stops with `service not found` (0.25.0). Only a file path still
+  stops it; see [`autoadd` on Windows](#autoadd-on-windows).
 * `user:` and `group:` read a name that exists as the other kind of account,
   such as `user: Administrators`, as absent, and `syver add` and `syver
   autoadd` accept it, instead of failing with `should be user account type` or

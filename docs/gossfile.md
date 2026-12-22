@@ -746,7 +746,9 @@ mount:
       lt: 95
 ```
 
-A path that is not a mount point reads as `exists: false`, as a missing path
+A path that is not a mount point (on Windows, a drive letter that is not in
+use; Windows `mount:` checks drive letters only, and a folder path is an
+error) reads as `exists: false`, as a missing path
 does for `file`: `exists: false` passes, `exists: true` fails, and the other
 attributes are skipped. A mount that cannot be read, such as one whose usage
 the user running Syver is not allowed to query, errors instead.
@@ -1184,7 +1186,8 @@ port:
     Linux). If the owner can't be resolved, that connection is left out of
     `pid` rather than reported as PID `0`. On Windows the owning process is
     reported for every socket, whether or not syver runs as an administrator;
-    ports opened through HTTP.sys or by the kernel belong to pid `4`.
+    ports opened through HTTP.sys or by the kernel belong to pid `4`, so their
+    `pid` list is `[4]`.
 
 !!! note
     `syver add`/discovery does not auto-populate `pid`, unlike the other
