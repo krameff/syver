@@ -12,10 +12,6 @@ import (
 	"github.com/moby/sys/mountinfo"
 )
 
-// mountAttributeSupported reports that every mount attribute has a meaning
-// here. See ErrMountAttributeUnsupported in mount.go.
-func mountAttributeSupported(string) error { return nil }
-
 // getMount looks the mountpoint up in the mount table. It lived in mount.go,
 // shared by every OS, until FEAT-018 gave Windows its own lookup; it moved here
 // unchanged, so Linux and macOS behaviour is the same by construction.

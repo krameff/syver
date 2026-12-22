@@ -2,6 +2,7 @@ package syver
 
 import (
 	"fmt"
+	"log"
 	"os"
 	"reflect"
 	"strconv"
@@ -125,6 +126,12 @@ func addEncoding() resource.AddEncoding {
 
 // AutoAddResources is a simple wrapper to add multiple resources
 func AutoAddResources(fileName string, keys []string, c *util.Config) error {
+	return autoAddResources(fileName, keys, c, system.New)
+}
+
+// autoAddResources is AutoAddResources with the System constructor passed in,
+// so tests can supply a host, as addResources does.
+func autoAddResources(fileName string, keys []string, c *util.Config, newSystem func(string) *system.System) error {
 	var err error
 	// autoadd was the one subcommand that never installed the level filter.
 	// AddResources, validate and serve all call this; autoadd did not, and it
@@ -152,7 +159,7 @@ func AutoAddResources(fileName string, keys []string, c *util.Config) error {
 		syverConfig = *NewSyverConfig()
 	}
 
-	sys := system.New(c.PackageManager)
+	sys := newSystem(c.PackageManager)
 
 	var unmatched []string
 	for _, key := range keys {
@@ -208,6 +215,10 @@ func appendIfExistsGeneric(field any, key string, sys *system.System, enc resour
 	return res, ok, nil
 }
 
+// listPorts reads the host's listening sockets for the process-to-port
+// fan-out. A var so tests can make it fail.
+var listPorts = system.GetPorts
+
 // AutoAddResource adds a single resource to fileName with automatic detection of the type of resource
 func AutoAddResource(fileName string, syverConfig SyverConfig, key string, c *util.Config, sys *system.System) error {
 	_, err := autoAddResource(fileName, syverConfig, key, c, sys)
@@ -247,9 +258,13 @@ func autoAddResource(fileName string, syverConfig SyverConfig, key string, c *ut
 			}
 			found = true
 			resourcePrint(fileName, res, c.AnnounceToCLI)
-			ports, err := system.GetPorts()
+			// The process matched, so it stays added even when the socket
+			// table cannot be read (on macOS and Windows, always): say so and
+			// skip only the ports. A partial table is never used.
+			ports, err := listPorts()
 			if err != nil {
-				return found, err
+				log.Printf("[WARN] autoadd: adding %q without its listening ports: %v", key, err)
+				continue
 			}
 			pids, _ := sysres.Pids()
 			for _, pid := range pids {

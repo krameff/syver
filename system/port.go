@@ -136,6 +136,11 @@ func (p *DefPort) PID() ([]int, error) {
 // substitute canned data without touching the real OS connection table.
 var connectionsByKind = net.ConnectionsWithoutUids
 
+// socketTableReadable is portsSupported (port_darwin.go, port_other.go),
+// indirected so a test that fakes connectionsByKind also runs on macOS, whose
+// real socket table Syver does not read yet.
+var socketTableReadable = portsSupported
+
 // GetPorts returns the set of listening TCP/UDP ports known to the OS's
 // connection-table backend. The "tcp" and "udp" keys also hold the IPv6
 // sockets that accept IPv4: dual-stack [::] sockets, as 0.0.0.0, and sockets
@@ -153,6 +158,9 @@ var connectionsByKind = net.ConnectionsWithoutUids
 // silently lose one of the two.
 func GetPorts() (map[string][]net.ConnectionStat, error) {
 	ports := make(map[string][]net.ConnectionStat)
+	if err := socketTableReadable(); err != nil {
+		return ports, err
+	}
 	var errs []error
 
 	addConns := func(kind, prefix string, listenOnly bool) {

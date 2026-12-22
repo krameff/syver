@@ -33,8 +33,9 @@ var ErrMountpointNotFound = errors.New("mountpoint not found")
 var ErrMountUnsupported = errors.New("mount: not supported on this platform")
 
 // ErrMountAttributeUnsupported is returned by an attribute that has no meaning
-// on the platform: opts, vfs-opts and source on Windows. An empty value with a
-// nil error would let `opts: []` pass there for the wrong reason.
+// on the platform, or that Syver cannot read there: opts, vfs-opts and source
+// on Windows, and opts and vfs-opts on macOS (mount_attr_darwin.go). An empty
+// value with a nil error would let `opts: []` pass there for the wrong reason.
 var ErrMountAttributeUnsupported = errors.New("mount: attribute not supported on this platform")
 
 type Mount interface {
@@ -109,7 +110,8 @@ func (m *DefMount) Opts() ([]string, error) {
 		return nil, err
 	}
 	// On Windows this always errors, by design, so staticcheck reports the
-	// comparison as always true there. See mount_windows.go.
+	// comparison as always true there. See mount_windows.go and, for macOS,
+	// mount_attr_darwin.go.
 	if err := mountAttributeSupported("opts"); err != nil { //nolint:staticcheck // SA4023, see above
 		return nil, err
 	}

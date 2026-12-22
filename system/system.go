@@ -205,6 +205,8 @@ func (sys *System) detectService() {
 		sys.NewService = NewAlpineServiceInit
 	case "windows":
 		sys.NewService = NewServiceWindows
+	case "launchd":
+		sys.NewService = NewServiceLaunchd
 	default:
 		sys.NewService = NewServiceInit
 	}
@@ -312,7 +314,8 @@ func (d detector) packageManager() string {
 // DetectService attempts to detect what kind of service management the system
 // is using, "systemd", "upstart", "alpineinit", or "init". It looks for systemctl
 // command to detect systemd, and falls back on DetectDistro otherwise. If it can't
-// decide, it returns "init".
+// decide, it returns "init". Windows is "windows" and macOS is "launchd", whatever
+// is on PATH.
 func DetectService() string {
 	return hostDetector().service()
 }
@@ -320,6 +323,13 @@ func DetectService() string {
 func (d detector) service() string {
 	if d.goos == "windows" {
 		return "windows"
+	}
+	// Before the systemctl check: a Homebrew systemctl on a Mac's PATH must
+	// not change its answer. macOS used to fall through to "init", whose SysV
+	// lookup finds no init script and reads every service as disabled and
+	// stopped.
+	if d.goos == "darwin" {
+		return "launchd"
 	}
 	if d.hasCommand("systemctl") {
 		if d.isLegacySystemd() {

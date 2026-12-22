@@ -1,15 +1,26 @@
-# expect-count: 6
-# expect-skipped: 6
+# expect-count: 11
+# expect-skipped: 0
 ---
+# root, _www and the account running the suite, as macOS's own lookups
+# answer: shell from getpwnam, groups from getgrouplist (as `id -Gn` lists
+# them, so everyone is there although /etc/group lists no members for it).
+# root's shell is not asserted: a managed Mac may change it (one measured Mac
+# has /usr/bin/false); _www's is the stock one.
 user:
-  runner:
+  root:
     exists: true
-    uid: 65534
-    gid: 65534
+    uid: 0
+    gid: 0
+    home: /var/root
     groups:
-    - _developers
-    home: /Users/runner
-    shell: /sbin/nologin
-
-    # TODO: needs implementation
-    skip: true
+      contain-elements: [wheel, admin, everyone]
+  _www:
+    exists: true
+    shell: /usr/bin/false
+  '{{ .Env.USER }}':
+    exists: true
+    home: '{{ .Env.HOME }}'
+    groups:
+      contain-elements: [staff, everyone]
+  nosuchuser9:
+    exists: false

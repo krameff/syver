@@ -19,15 +19,17 @@ import (
 // "udp6") to the error connectionsByKind should return for that kind. It also
 // stubs wildcardV6OnlyFn to know no socket's IPV6_V6ONLY, so a fake [::]
 // entry is never matched against the host's real sockets; fakeV6Only
-// overrides that.
+// overrides that. The faked table counts as readable on every platform,
+// macOS included.
 func fakeConnections(t *testing.T, byKind map[string][]net.ConnectionStat, errs map[string]error) {
 	t.Helper()
-	orig := connectionsByKind
+	orig, origReadable := connectionsByKind, socketTableReadable
 	connectionsByKind = func(kind string) ([]net.ConnectionStat, error) {
 		return byKind[kind], errs[kind]
 	}
+	socketTableReadable = func() error { return nil }
 	t.Cleanup(func() {
-		connectionsByKind = orig
+		connectionsByKind, socketTableReadable = orig, origReadable
 	})
 	fakeV6Only(t, nil, nil, nil)
 }

@@ -14,8 +14,8 @@ $env:SYVER_USE_ALPHA=1     # or pass --use-alpha=1
 syver --use-alpha=1 validate
 ```
 
-Without it the binary exits with an error pointing here. `GOSS_USE_ALPHA=1` is
-still honoured.
+Without it the binary prints `Terminating.` and how to set `SYVER_USE_ALPHA=1`
+in cmd, PowerShell and bash, and exits 1. `GOSS_USE_ALPHA=1` is still honoured.
 
 ## Privileges: run syver as an administrator
 
@@ -238,7 +238,9 @@ answer that makes a cross-platform gossfile pass on Windows for the wrong
 reason. `acl:` answers the question `mode:` is asking. It reports the
 unsupported error permanently rather than guessing.
 
-**`kernel-param:`.** There is no Windows equivalent of `/proc/sys`.
+**`kernel-param:`.** There is no Windows equivalent of `/proc/sys`. `value`
+fails with `kernel-param is not supported on this platform (no /proc/sys); on
+Windows use registry: instead`.
 
 **`user:` `shell`.** Not supported on Windows, and it will not be: a Windows
 account has no login shell, so there is nothing to report. The assertion fails
@@ -274,7 +276,9 @@ Add/Remove Programs registry hives is planned.
 a Windows backend for connection enumeration, so this one looked like it might
 already work and nobody had checked; measured on Windows Server 2025 on
 2026-09-09, it does not. The fixture stays skipped because un-skipping it would
-fail rather than reveal anything new.
+fail rather than reveal anything new. `syver add port` fails with the same
+error rather than writing `listening: false`, and `syver autoadd <process>`
+adds the process without its listening ports, with a warning saying so.
 
 **`mount:`.** Works for drive letters. `exists`, `filesystem` and `usage` are
 supported; `opts`, `vfs-opts` and `source` have no Windows meaning and error
@@ -296,6 +300,38 @@ rather than answering with an empty value.
   card, errors on every assertion, `exists` included, in the same way an
   unreadable mount does on Linux.
 
+### `autoadd` on Windows
+
+`syver autoadd` tries each name as every type it can add. On Windows it works
+for a service name, and for the name of a running process (`svchost.exe`),
+which is added without its listening ports, with a warning. A name that
+matches nothing ends with `autoadd found no resource matching "<name>"`.
+Before 0.25.0, a running process's name stopped `autoadd` because it could not
+read the socket table (`not implemented yet`), and most other names that were
+not a service stopped it with `service not found` (a local account name and a
+file path stopped earlier, with the errors listed below); either way nothing
+was written.
+
+Some names still stop `autoadd` with an error and write nothing. It may print
+an `Adding` line for one of them first; nothing is written:
+
+* a group name, such as `Administrators`: `user: should be user account type,
+  not 4`;
+* a local account name, such as `Administrator`: `lookupGroupName: should be
+  group account type, not 1`;
+* a file path, such as `C:/Windows/win.ini`: `The filename, directory name, or
+  volume label syntax is incorrect.`
+
+Use `syver add group`, `syver add user` and `syver add file` for those.
+
+The first two are one limitation, and it is wider than `autoadd`: **a name
+that exists as the other kind of account errors instead of reading as
+absent.** A group name under `user:`, or a user name under `group:`, fails
+`validate` with the errors above even for `exists: false`, and `syver add user
+Administrators` and `syver add group Administrator` fail with them. The same
+name under its own kind works: `syver add user Administrator`, `syver add group
+Administrators`.
+
 ## What is actually tested
 
 Re-derive rather than trust these numbers. Two commands give them, and neither
@@ -306,7 +342,7 @@ That directive is checked on every run, so it cannot drift from the fixture
 silently.
 
 A passing Windows run covers less than it looks like, and the honest position is
-that three fixtures assert nothing at all.
+that two fixtures assert nothing at all.
 
 | Fixture | Live entries | Assertions | Notes |
 | --- | --- | --- | --- |
@@ -323,8 +359,9 @@ that three fixtures assert nothing at all.
 | `mount` | 1 of 1 | 3 | drive letter `c:` |
 | `service` | 2 of 2 | 9 | the six SCM attributes, and a real MULTI_SZ dependency list |
 | `user` | 2 of 2 | 3 | includes an absent-account case, and `groups` on `Guest` |
-| `add`, `help`, `validate` | 1 of 1 each | 2 each | CLI command fixtures |
-| `autoadd` | **0 of 1** | 2 | asserts nothing |
+| `add` | 2 of 2 | 4 | `add addr`, and `add port` refusing rather than writing `listening: false` |
+| `help`, `validate` | 1 of 1 each | 2 each | CLI command fixtures |
+| `autoadd` | 2 of 2 | 5 | a process (`svchost.exe`) and a name that matches nothing |
 | `package` | **0 of 1** | 2 | asserts nothing |
 | `pkg-baseline` | 1 of 1 | 2 | asserts the unsupported error: both results must fail, never skip or pass |
 | `port` | **0 of 1** | 2 | asserts nothing |
@@ -489,6 +526,15 @@ being checked.
   Before 0.16.0 it failed for that account with `lookupGroupId: should be group
   account type, not 10`, and `syver add user` left `groups` out. Other accounts
   report the same list as before.
+* `syver add port` fails with `not implemented yet` instead of writing
+  `listening: false` (0.25.0).
+* `syver autoadd <process>` adds the process without its listening ports, and
+  warns, instead of stopping and writing nothing (0.25.0).
+* `syver autoadd` with a name that is neither a service nor a running process
+  no longer stops with `service not found` (0.25.0). See [`autoadd` on Windows](#autoadd-on-windows)
+  for the names that still stop it.
+* `kernel-param:` `value` fails with `kernel-param is not supported on this
+  platform` instead of an error naming a `\proc\sys` path (0.25.0).
 
 Re-run your Windows specs after upgrading. A spec that passed before may have
 been checking less than it claimed.

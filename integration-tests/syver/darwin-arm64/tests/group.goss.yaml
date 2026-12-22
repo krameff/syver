@@ -1,10 +1,15 @@
-# expect-count: 2
-# expect-skipped: 2
+# expect-count: 7
+# expect-skipped: 0
 ---
 group:
-  _developers:
+  wheel:
     exists: true
     gid: 0
-
-    # TODO: needs implementation
-    skip: true
+  staff:
+    exists: true
+    gid: 20
+  admin:
+    exists: true
+    gid: 80
+  nosuchgroup9:
+    exists: false

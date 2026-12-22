@@ -16,7 +16,8 @@ macOS and Windows binaries are new and considered alpha-quality.
 Some functionality may be missing, some may be broken.
 (Enhancements and bug-reports welcome, please see [goss-org/goss#551](https://github.com/goss-org/goss/issues/551))
 
-To clearly signal that, syver emits a log message on every invocation saying so, linking here, then exits with a clear error.
+To clearly signal that, syver refuses to run there without the opt-in below: it
+prints `Terminating.` and how to set `SYVER_USE_ALPHA=1`, and exits 1.
 
 To try out the alpha functionality, you must do one of:
 
@@ -46,6 +47,11 @@ This matrix attempts to track parity across platforms.
     Windows cell is what it is, which of them can never change, and what the
     Windows test suite actually covers.
 
+!!! tip "macOS users start here"
+
+    [macOS](macos.md) explains what works on a Mac, which checks are not
+    supported there yet and how they fail, and how to run the macOS tests.
+
 ## Legend
 
 | Symbol                  | Meaning                                |
@@ -59,24 +65,28 @@ This matrix attempts to track parity across platforms.
 | {{ n_a }}               | Not applicable for this platform       |
 | {{ no_data }}           | Not yet tried, no data                 |
 
-!!! note "Windows `port:`, `process:` and `mount:` are measured, not assumed"
+!!! note "The Windows column is measured, not assumed"
 
-    The Windows cells for these three were verified on Windows Server 2025 on
-    2026-09-09, not inferred from reading the code:
+    Every Windows cell was checked against Windows' own answer (`icacls`,
+    `Get-Service`, `sc.exe`, the registry, `Get-FileHash`, the network stack) on
+    Windows 11 (French) and Windows Server 2025 (English), elevated and as a
+    standard user, in December 2026.
 
-    * `port:` errors with `not implemented yet`. gopsutil ships a Windows
-      backend, so this row previously recorded an assumption nobody had
-      checked. It is now confirmed.
-    * `process:` `status` errors the same way, which is why it reads
-      *not implemented* rather than *broken*: the library says so itself.
-    * `process:` `user` **works**, and previously read *no data*.
-    * `mount:` works for drive letters, measured on the same host on
-      2026-09-17: `exists`, `filesystem` and `usage` pass on `c:`. `opts` and
-      `source` have no Windows meaning and error. See the Windows page.
-
-    Re-derive rather than trust this note. Build a Windows binary and run the
-    assertion; the fixture for `port:` is deliberately skipped because it would
-    fail, so a green Windows suite does not cover it.
+    * *Fully supported* means it works and a Windows integration fixture in CI
+      asserts it. *Works but without automated tests* means it gave the right
+      answer on both hosts but no CI fixture asserts it.
+    * *Not applicable* attributes fail with an error rather than passing:
+      `mode`, `uid` and `gid` (Windows identifies accounts by SID), `shell`,
+      `kernel-param:`, `masked` and `runlevels`, and `mount:` `opts`,
+      `vfs-opts` and `source`.
+    * `port:` errors with `not implemented yet`, so the `port:` fixture is
+      skipped. `package:` has no Windows backend, and `process:` `status`
+      errors.
+    * As a standard user, a check that needs a read Windows refuses that user
+      (the owner of another account's process, a service whose permissions
+      exclude standard users) fails with `Access is denied`, as `sc.exe` does for the
+      same user. Run syver as an administrator; see
+      [Windows](windows.md).
 
 !!! note "About partial support"
 
@@ -87,68 +97,69 @@ This matrix attempts to track parity across platforms.
 
 | Test                | Option              | Linux                   | macOS                  | Windows                 |
 |:--------------------|:--------------------|:-----------------------:|:----------------------:|:-----------------------:|
-| **addr**            |                     | {{ fully_supported }}   | {{ work_partially }}   | {{ work_partially }}    |
-|                     | reachable           | {{ fully_supported }}   | {{ work_partially }}   | {{ work_partially }}    |
-|                     | local-address       | {{ fully_supported }}   | {{ no_data }}          | {{ work_partially }}    |
-|                     | timeout             | {{ fully_supported }}   | {{ not_automated }}    | {{ not_automated }}     |
-| **command**         |                     | {{ fully_supported }}   | {{ work_partially }}   | {{ work_partially }}    |
-|                     | exit-status         | {{ fully_supported }}   | {{ work_partially }}   | {{ work_partially }}    |
-|                     | stdout              | {{ fully_supported }}   | {{ work_partially }}   | {{ work_partially }}    |
-|                     | stderr              | {{ fully_supported }}   | {{ not_automated }}    | {{ not_automated }}     |
-|                     | timeout             | {{ fully_supported }}   | {{ not_automated }}    | {{ work_partially }}    |
-| **dns**             |                     | {{ fully_supported }}   | {{ work_partially }}   | {{ work_partially }}    |
-|                     | resolvable          | {{ fully_supported }}   | {{ work_partially }}   | {{ work_partially }}    |
-|                     | addrs               | {{ fully_supported }}   | {{ work_partially }}   | {{ work_partially }}    |
-|                     | server              | {{ fully_supported }}   | {{ no_data }}          | {{ work_partially }}    |
-|                     | timeout             | {{ fully_supported }}   | {{ not_automated }}    | {{ work_partially }}    |
-| **file**            |                     | {{ fully_supported }}   | {{ work_partially }}   | {{ work_partially }}    |
-|                     | exists              | {{ fully_supported }}   | {{ work_partially }}   | {{community_supported}} |
-|                     | mode                | {{ fully_supported }}   | {{ work_partially }}   | {{ not_implemented }}   |
-|                     | size                | {{ fully_supported }}   | {{ work_partially }}   | {{ work_partially }}    |
-|                     | owner               | {{ fully_supported }}   | {{ broken }}           | {{ work_partially }}    |
-|                     | uid                 | {{ fully_supported }}   | {{ no_data }}          | {{ not_implemented }}   |
-|                     | group               | {{ fully_supported }}   | {{ broken }}           | {{ work_partially }}    |
-|                     | gid                 | {{ fully_supported }}   | {{ no_data }}          | {{ not_implemented }}   |
-|                     | acl                 | {{ not_implemented }}   | {{ not_implemented }}  | {{ work_partially }}    |
-|                     | acl-sid             | {{ not_implemented }}   | {{ not_implemented }}  | {{ work_partially }}    |
-|                     | filetype            | {{ fully_supported }}   | {{ work_partially }}   | {{ work_partially }}    |
-|                     | contents            | {{ fully_supported }}   | {{ work_partially }}   | {{ work_partially }}    |
-|                     | md5                 | {{ fully_supported }}   | {{ work_partially }}   | {{ work_partially }}    |
-|                     | sha256              | {{ fully_supported }}   | {{ work_partially }}   | {{ work_partially }}    |
-|                     | sha512              | {{ fully_supported }}   | {{ work_partially }}   | {{ work_partially }}    |
-|                     | linked-to           | {{ fully_supported }}   | {{ no_data }}          | {{ no_data }}           |
-| **gossfile**        |                     | {{ fully_supported }}   | {{ work_partially }}   | {{ work_partially }}    |
-| **group**           |                     | {{ fully_supported }}   | {{ not_implemented }}  | {{ work_partially }}    |
-|                     | exists              | {{ fully_supported }}   | {{ not_implemented }}  | {{ work_partially }}    |
-|                     | gid                 | {{ fully_supported }}   | {{ not_implemented }}  | {{ not_implemented }}   |
-| **http**            |                     | {{ fully_supported }}   | {{ work_partially }}   | {{ work_partially }}    |
-|                     | status              | {{ fully_supported }}   | {{ work_partially }}   | {{ work_partially }}    |
-|                     | allow-insecure      | {{ fully_supported }}   | {{ work_partially }}   | {{ work_partially }}    |
-|                     | no-follow-redirects | {{ fully_supported }}   | {{ work_partially }}   | {{ work_partially }}    |
-|                     | timeout             | {{ fully_supported }}   | {{ not_automated }}    | {{ work_partially }}    |
-|                     | request-headers     | {{ fully_supported }}   | {{ work_partially }}   | {{ work_partially }}    |
-|                     | headers             | {{ fully_supported }}   | {{ work_partially }}   | {{ work_partially }}    |
-|                     | body                | {{ fully_supported }}   | {{ work_partially }}   | {{ work_partially }}    |
-|                     | username            | {{ fully_supported }}   | {{ not_automated }}    | {{ work_partially }}    |
-|                     | password            | {{ fully_supported }}   | {{ not_automated }}    | {{ work_partially }}    |
-| **interface**       |                     | {{ fully_supported }}   | {{ not_implemented }}  | {{ work_partially }}    |
-|                     | exists              | {{ fully_supported }}   | {{ not_implemented }}  | {{ work_partially }}    |
-|                     | addrs               | {{ fully_supported }}   | {{ not_implemented }}  | {{ work_partially }}    |
-|                     | mtu                 | {{ fully_supported }}   | {{ not_implemented }}  | {{ work_partially }}    |
-| **kernel-param**    |                     | {{ fully_supported }}   | {{ n_a }}              | {{ n_a }}               |
-|                     | value               | {{ fully_supported }}   | {{ n_a }}              | {{ n_a }}               |
-| **registry**        |                     | {{ n_a }}               | {{ n_a }}              | {{ work_partially }}    |
-|                     | exists              | {{ n_a }}               | {{ n_a }}              | {{ work_partially }}    |
-|                     | value               | {{ n_a }}               | {{ n_a }}              | {{ work_partially }}    |
-|                     | type                | {{ n_a }}               | {{ n_a }}              | {{ work_partially }}    |
-|                     | view                | {{ n_a }}               | {{ n_a }}              | {{ work_partially }}    |
-| **mount**           |                     | {{ fully_supported }}   | {{ not_implemented }}  | {{ work_partially }}    |
-|                     | exists              | {{ fully_supported }}   | {{ not_implemented }}  | {{ fully_supported }}   |
+| **addr**            |                     | {{ fully_supported }}   | {{ work_partially }}   | {{ fully_supported }}   |
+|                     | reachable           | {{ fully_supported }}   | {{ work_partially }}   | {{ fully_supported }}   |
+|                     | local-address       | {{ fully_supported }}   | {{ no_data }}          | {{ not_automated }}     |
+|                     | timeout             | {{ fully_supported }}   | {{ not_automated }}    | {{ fully_supported }}   |
+| **command**         |                     | {{ fully_supported }}   | {{ work_partially }}   | {{ fully_supported }}   |
+|                     | exit-status         | {{ fully_supported }}   | {{ work_partially }}   | {{ fully_supported }}   |
+|                     | stdout              | {{ fully_supported }}   | {{ work_partially }}   | {{ fully_supported }}   |
+|                     | stderr              | {{ fully_supported }}   | {{ not_automated }}    | {{ fully_supported }}   |
+|                     | timeout             | {{ fully_supported }}   | {{ not_automated }}    | {{ fully_supported }}   |
+| **dns**             |                     | {{ fully_supported }}   | {{ work_partially }}   | {{ fully_supported }}   |
+|                     | resolvable          | {{ fully_supported }}   | {{ work_partially }}   | {{ fully_supported }}   |
+|                     | addrs               | {{ fully_supported }}   | {{ work_partially }}   | {{ fully_supported }}   |
+|                     | server              | {{ fully_supported }}   | {{ no_data }}          | {{ not_automated }}     |
+|                     | timeout             | {{ fully_supported }}   | {{ not_automated }}    | {{ fully_supported }}   |
+| **file**            |                     | {{ fully_supported }}   | {{ work_partially }}   | {{ fully_supported }}   |
+|                     | exists              | {{ fully_supported }}   | {{ work_partially }}   | {{ fully_supported }}   |
+|                     | mode                | {{ fully_supported }}   | {{ work_partially }}   | {{ n_a }}               |
+|                     | size                | {{ fully_supported }}   | {{ work_partially }}   | {{ fully_supported }}   |
+|                     | owner               | {{ fully_supported }}   | {{ fully_supported }}  | {{ fully_supported }}   |
+|                     | uid                 | {{ fully_supported }}   | {{ fully_supported }}  | {{ n_a }}               |
+|                     | group               | {{ fully_supported }}   | {{ fully_supported }}  | {{ not_automated }}     |
+|                     | gid                 | {{ fully_supported }}   | {{ fully_supported }}  | {{ n_a }}               |
+|                     | acl                 | {{ not_implemented }}   | {{ not_implemented }}  | {{ fully_supported }}   |
+|                     | acl-sid             | {{ not_implemented }}   | {{ not_implemented }}  | {{ fully_supported }}   |
+|                     | filetype            | {{ fully_supported }}   | {{ work_partially }}   | {{ fully_supported }}   |
+|                     | contents            | {{ fully_supported }}   | {{ work_partially }}   | {{ fully_supported }}   |
+|                     | md5                 | {{ fully_supported }}   | {{ work_partially }}   | {{ fully_supported }}   |
+|                     | sha256              | {{ fully_supported }}   | {{ work_partially }}   | {{ fully_supported }}   |
+|                     | sha512              | {{ fully_supported }}   | {{ work_partially }}   | {{ not_automated }}     |
+|                     | linked-to           | {{ fully_supported }}   | {{ not_automated }}    | {{ not_automated }}     |
+| **gossfile**        |                     | {{ fully_supported }}   | {{ work_partially }}   | {{ fully_supported }}   |
+| **group**           |                     | {{ fully_supported }}   | {{ fully_supported }}  | {{ fully_supported }}   |
+|                     | exists              | {{ fully_supported }}   | {{ fully_supported }}  | {{ fully_supported }}   |
+|                     | gid                 | {{ fully_supported }}   | {{ fully_supported }}  | {{ n_a }}               |
+| **http**            |                     | {{ fully_supported }}   | {{ work_partially }}   | {{ fully_supported }}   |
+|                     | status              | {{ fully_supported }}   | {{ work_partially }}   | {{ fully_supported }}   |
+|                     | allow-insecure      | {{ fully_supported }}   | {{ work_partially }}   | {{ not_automated }}     |
+|                     | no-follow-redirects | {{ fully_supported }}   | {{ work_partially }}   | {{ not_automated }}     |
+|                     | timeout             | {{ fully_supported }}   | {{ not_automated }}    | {{ fully_supported }}   |
+|                     | request-headers     | {{ fully_supported }}   | {{ work_partially }}   | {{ fully_supported }}   |
+|                     | headers             | {{ fully_supported }}   | {{ work_partially }}   | {{ fully_supported }}   |
+|                     | body                | {{ fully_supported }}   | {{ work_partially }}   | {{ fully_supported }}   |
+|                     | username            | {{ fully_supported }}   | {{ not_automated }}    | {{ not_automated }}     |
+|                     | password            | {{ fully_supported }}   | {{ not_automated }}    | {{ not_automated }}     |
+| **interface**       |                     | {{ fully_supported }}   | {{ fully_supported }}  | {{ fully_supported }}   |
+|                     | exists              | {{ fully_supported }}   | {{ fully_supported }}  | {{ fully_supported }}   |
+|                     | addrs               | {{ fully_supported }}   | {{ fully_supported }}  | {{ not_automated }}     |
+|                     | mtu                 | {{ fully_supported }}   | {{ fully_supported }}  | {{ not_automated }}     |
+| **kernel-param**    |                     | {{ fully_supported }}   | {{ not_implemented }}  | {{ n_a }}               |
+|                     | value               | {{ fully_supported }}   | {{ not_implemented }}  | {{ n_a }}               |
+| **registry**        |                     | {{ n_a }}               | {{ n_a }}              | {{ fully_supported }}   |
+|                     | exists              | {{ n_a }}               | {{ n_a }}              | {{ fully_supported }}   |
+|                     | value               | {{ n_a }}               | {{ n_a }}              | {{ fully_supported }}   |
+|                     | type                | {{ n_a }}               | {{ n_a }}              | {{ fully_supported }}   |
+|                     | view                | {{ n_a }}               | {{ n_a }}              | {{ fully_supported }}   |
+| **mount**           |                     | {{ fully_supported }}   | {{ work_partially }}   | {{ fully_supported }}   |
+|                     | exists              | {{ fully_supported }}   | {{ fully_supported }}  | {{ fully_supported }}   |
 |                     | opts                | {{ fully_supported }}   | {{ not_implemented }}  | {{ n_a }}               |
-|                     | source              | {{ fully_supported }}   | {{ not_implemented }}  | {{ n_a }}               |
-|                     | filesystem          | {{ fully_supported }}   | {{ not_implemented }}  | {{ fully_supported }}   |
-|                     | usage               | {{ fully_supported }}   | {{ not_implemented }}  | {{ fully_supported }}   |
-| **matching**        |                     | {{ fully_supported }}   | {{ no_data }}          | {{ no_data }}           |
+|                     | vfs-opts            | {{ fully_supported }}   | {{ not_implemented }}  | {{ n_a }}               |
+|                     | source              | {{ fully_supported }}   | {{ fully_supported }}  | {{ n_a }}               |
+|                     | filesystem          | {{ fully_supported }}   | {{ fully_supported }}  | {{ fully_supported }}   |
+|                     | usage               | {{ fully_supported }}   | {{ fully_supported }}  | {{ fully_supported }}   |
+| **matching**        |                     | {{ fully_supported }}   | {{ fully_supported }}  | {{ not_automated }}     |
 | **package**         |                     | {{ fully_supported }}   | {{ work_partially }}   | {{ not_implemented }}   |
 |                     | installed           | {{ fully_supported }}   | {{ work_partially }}   | {{ not_implemented }}   |
 |                     | versions            | {{ fully_supported }}   | {{ work_partially }}   | {{ not_implemented }}   |
@@ -160,34 +171,51 @@ This matrix attempts to track parity across platforms.
 |                     | version-match       | {{ fully_supported }}   | {{ n_a }}              | {{ n_a }}               |
 | **port**            |                     | {{ fully_supported }}   | {{ not_implemented }}  | {{ not_implemented }}   |
 |                     | listening           | {{ fully_supported }}   | {{ not_implemented }}  | {{ not_implemented }}   |
-|                     | ip                  | {{ fully_supported }}   |  {{ no_data }}         | {{ not_implemented }}   |
+|                     | ip                  | {{ fully_supported }}   | {{ not_implemented }}  | {{ not_implemented }}   |
 | **process**         |                     | {{ fully_supported }}   | {{ work_partially }}   | {{ work_partially }}    |
-|                     | running             | {{ fully_supported }}   | {{ work_partially }}   | {{ work_partially }}    |
+|                     | running             | {{ fully_supported }}   | {{ fully_supported }}  | {{ fully_supported }}   |
 |                     | status              | {{ fully_supported }}   | {{ work_partially }}   | {{ not_implemented }}   |
-|                     | user                | {{ fully_supported }}   | {{ work_partially }}   | {{ work_partially }}    |
-| **service**         |                     | {{ fully_supported }}   | {{ not_implemented }}  | {{ work_partially }}    |
-|                     | enabled             | {{ fully_supported }}   | {{ not_implemented }}  | {{ work_partially }}    |
-|                     | running             | {{ fully_supported }}   | {{ not_implemented }}  | {{ work_partially }}    |
-|                     | runlevels           | {{ fully_supported }}   | {{ not_implemented }}  | {{ not_implemented }}   |
-|                     | masked              | {{ work_partially }}    | {{ not_implemented }}  | {{ not_implemented }}   |
-|                     | start-type          | {{ not_implemented }}   | {{ not_implemented }}  | {{ work_partially }}    |
-|                     | delayed-start       | {{ not_implemented }}   | {{ not_implemented }}  | {{ work_partially }}    |
-|                     | run-as              | {{ not_implemented }}   | {{ not_implemented }}  | {{ work_partially }}    |
-|                     | dependencies        | {{ not_implemented }}   | {{ not_implemented }}  | {{ work_partially }}    |
-|                     | display-name        | {{ not_implemented }}   | {{ not_implemented }}  | {{ work_partially }}    |
-|                     | pid                 | {{ not_implemented }}   | {{ not_implemented }}  | {{ work_partially }}    |
-| **user**            |                     | {{ fully_supported }}   | {{ not_implemented }}  | {{ work_partially }}    |
-|                     | exists              | {{ fully_supported }}   | {{ not_implemented }}  | {{ work_partially }}    |
-|                     | uid                 | {{ fully_supported }}   | {{ not_implemented }}  | {{ not_implemented }}   |
-|                     | gid                 | {{ fully_supported }}   | {{ not_implemented }}  | {{ not_implemented }}   |
-|                     | groups              | {{ fully_supported }}   | {{ not_implemented }}  | {{ work_partially }}    |
-|                     | home                | {{ fully_supported }}   | {{ not_implemented }}  | {{ work_partially }}    |
-|                     | shell               | {{ fully_supported }}   | {{ not_implemented }}  | {{ n_a }}               |
+|                     | user                | {{ fully_supported }}   | {{ fully_supported }}  | {{ not_automated }}     |
+| **service**         |                     | {{ fully_supported }}   | {{ not_implemented }}  | {{ fully_supported }}   |
+|                     | enabled             | {{ fully_supported }}   | {{ not_implemented }}  | {{ fully_supported }}   |
+|                     | running             | {{ fully_supported }}   | {{ not_implemented }}  | {{ fully_supported }}   |
+|                     | runlevels           | {{ fully_supported }}   | {{ not_implemented }}  | {{ n_a }}               |
+|                     | masked              | {{ work_partially }}    | {{ not_implemented }}  | {{ n_a }}               |
+|                     | start-type          | {{ not_implemented }}   | {{ not_implemented }}  | {{ fully_supported }}   |
+|                     | delayed-start       | {{ not_implemented }}   | {{ not_implemented }}  | {{ fully_supported }}   |
+|                     | run-as              | {{ not_implemented }}   | {{ not_implemented }}  | {{ fully_supported }}   |
+|                     | dependencies        | {{ not_implemented }}   | {{ not_implemented }}  | {{ fully_supported }}   |
+|                     | display-name        | {{ not_implemented }}   | {{ not_implemented }}  | {{ fully_supported }}   |
+|                     | pid                 | {{ not_implemented }}   | {{ not_implemented }}  | {{ fully_supported }}   |
+| **user**            |                     | {{ fully_supported }}   | {{ fully_supported }}  | {{ fully_supported }}   |
+|                     | exists              | {{ fully_supported }}   | {{ fully_supported }}  | {{ fully_supported }}   |
+|                     | uid                 | {{ fully_supported }}   | {{ fully_supported }}  | {{ n_a }}               |
+|                     | gid                 | {{ fully_supported }}   | {{ fully_supported }}  | {{ n_a }}               |
+|                     | groups              | {{ fully_supported }}   | {{ fully_supported }}  | {{ fully_supported }}   |
+|                     | home                | {{ fully_supported }}   | {{ fully_supported }}  | {{ not_automated }}     |
+|                     | shell               | {{ fully_supported }}   | {{ fully_supported }}  | {{ n_a }}               |
 
 **`package:` on macOS reads Homebrew only** (Syver 0.24.0 or later): formulae
 and casks it installed. Software installed another way reads as not installed,
 and `version-constraint` orders only versions made of digits and dots with an
 optional `_<revision>`. See [Homebrew (macOS)](package-versions.md#homebrew-macos).
+
+**Not supported on macOS yet: `service:`, `port:`, `kernel-param:`, and
+`mount:` `opts` and `vfs-opts`.** Each fails with an error that says so, such as
+`service: not supported on macOS yet; Syver does not read launchd`, rather than
+reading a value: before 0.25.0 every service read as disabled and stopped and
+mount options as empty, so `running: false` or `not: {contain-element: ro}`
+passed without anything being checked. See [macOS](macos.md#not-supported-on-macos-yet).
+
+**`user:` `groups:` on macOS** lists every group the account is in, as
+`id -Gn <name>` does: memberships held in Directory Services, such as `admin`,
+and the groups macOS adds to every account, such as `everyone`. Check the groups
+you care about with `contain-elements`; the full list holds groups specific to
+one Mac. See [macOS](macos.md#what-works).
+
+**`process:` on macOS** finds long-named processes of other users when Syver is
+not run as root; earlier releases did not see them. See
+[macOS](macos.md#what-works).
 
 **`user:` `groups:` on Windows** lists the local groups the account belongs to,
 plus its primary group, without a domain prefix. Other domain groups and logon
@@ -210,8 +238,8 @@ status, not because the work is pending.
 or upstart, and on every other platform, a spec that sets it fails with an error.
 
 **`kernel-param:` on Windows.** There is no Windows equivalent -- no `/proc/sys`.
-`exists` and `value` both return an explicit `kernel-param is not supported on
-this platform` error rather than silently answering `false`. Use `registry:`
+`value` returns an explicit `kernel-param is not supported on this platform`
+error (before 0.25.0 it failed with an error naming a `\proc\sys` path). Use `registry:`
 instead: most tunables `kernel-param:` would address on Linux have a
 `HKLM\SYSTEM\CurrentControlSet\...` equivalent.
 
@@ -223,6 +251,63 @@ an empty result, which it did before 0.12.0. See
 On Windows, `process:` names must include the `.exe` suffix (e.g.
 `process: httpd.exe:`, not `process: httpd:`) -- Windows process names as
 reported by the OS always carry it, unlike Linux/macOS.
+
+### macOS: behaviour changes in 0.25.0
+
+A macOS spec that passed before may now fail where it was never being checked.
+
+* `service:` `enabled`, `running` and `runlevels` fail with
+  `service: not supported on macOS yet; Syver does not read launchd` (or, for
+  `runlevels`, `service runlevels is not supported on this platform`). Earlier
+  releases read every service as disabled and stopped, so `running: false`
+  passed for a running service and `enabled: false` for a name that does not
+  exist. `syver add service` now fails with the same error instead of writing
+  `enabled: false` and `running: false`.
+* `mount:` `opts` and `vfs-opts` fail with `mount: opts is not supported on
+  macOS yet` (or `vfs-opts`). Earlier releases read them as empty, so a check
+  that `/` is not read-only passed. `syver add mount` is unchanged: it never
+  wrote the empty options.
+* `kernel-param:` fails with `kernel-param: not supported on macOS yet; Syver
+  does not read sysctl` instead of an error naming a `/proc/sys` path, and
+  `syver add kernel-param` with it.
+* `port:` fails with one line, `port: not supported on macOS yet; Syver does not
+  read the socket table`, instead of `not implemented yet` four times.
+* `user:` `shell` works; it failed with `invalid entry in /etc/passwd` for every
+  account. `syver add user` now writes it.
+* `user:` `groups` lists every group the account is in, as `id -Gn` does,
+  including Directory Services memberships such as `admin` and groups macOS adds
+  such as `everyone` and `localaccounts`. Earlier releases listed only the
+  groups `/etc/group` names (`[staff]` for most accounts), so **a `consist-of`
+  list, or a negative check such as `not: {contain-element: admin}`, can now
+  fail**. A plain list, such as the ones `syver add user` wrote before this
+  release, means "at least these" and still passes. A list `syver add user`
+  writes now names every group, including ones specific to that Mac such as
+  `com.apple.sharepoint.group.1`, so trim it to the groups you care about before
+  using it on other Macs.
+* `process:` finds processes of other users whose names are 15 characters or
+  longer when Syver is not run as root, with `user` and `status`. Earlier
+  releases did not see them (many system daemons, such as `diskarbitrationd`),
+  so **`running: false` for such a process can now fail**. Run as root, a
+  process whose command line does not start with its kernel name is named by
+  the kernel name.
+* `syver autoadd` no longer stops at the port and service types: it warns once
+  per name for each and adds what it finds as the other types.
+
+### Linux: behaviour changes in 0.25.0
+
+* `user:` `shell` works on a host whose `/etc/passwd` has comment or blank
+  lines, or a malformed or NIS line for another account; it failed with
+  `invalid entry in /etc/passwd` for every account listed after such a line. A malformed line for
+  the account itself is still an error, and now names the account.
+* On such a host, `user:` `groups` of a directory account (LDAP, SSSD) comes
+  from `id -G` and `getent group`, as on any other host. It came from
+  `/etc/group` only.
+* `user:` `groups` of a directory account no longer needs `/etc/group` to be
+  readable.
+* `syver add port` fails when Syver cannot read the host's listening sockets,
+  instead of writing `listening: false`.
+* `syver autoadd <process>` adds the process and warns when the sockets cannot
+  be read, instead of stopping and writing nothing.
 
 ### Linux and macOS: behaviour changes in 0.24.0
 
@@ -283,6 +368,21 @@ explicit error instead:
   not Windows-specific -- the code is in untagged files and applies
   everywhere -- but Windows is where the two cases come apart in practice.
 
+In 0.25.0:
+
+* `syver add port` fails with `not implemented yet` instead of writing
+  `listening: false`: Windows cannot read the socket table.
+* `syver autoadd <process>` adds the process without its listening ports, and
+  warns, instead of stopping and writing nothing.
+* `syver autoadd` with a name that is not a Windows service no longer stops with
+  `service not found`: the service type is skipped and the other types are
+  tried. A name that matches nothing ends with `autoadd found no resource
+  matching "<name>"`. A group name, a local account name and a file path still
+  stop `autoadd`; see [Windows](windows.md#autoadd-on-windows).
+* `kernel-param:` `value` fails with `kernel-param is not supported on this
+  platform (no /proc/sys); on Windows use registry: instead` instead of an
+  error naming a `\proc\sys` path.
+
 If you have existing Windows specs, re-run them after upgrading: a spec that
 passed before may now fail where it was never actually being checked.
 
@@ -291,9 +391,9 @@ passed before may now fail where it was never actually being checked.
 | Test       | Linux                 | macOS                   | Windows                 |
 |:-----------|-----------------------|-------------------------|-------------------------|
 | `add`      | {{ fully_supported }} | {{ work_partially }}    | {{ work_partially }}    |
-| `autoadd`  | {{ fully_supported }} | {{ no_data }}           | {{ no_data }}           |
+| `autoadd`  | {{ fully_supported }} | {{ work_partially }}    | {{ work_partially }}    |
 | `help`     | {{ fully_supported }} | {{ work_partially }}    | {{ work_partially }}    |
-| `render`   | {{ fully_supported }} | {{ no_data }}           | {{ no_data }}           |
+| `render`   | {{ fully_supported }} | {{ fully_supported }}   | {{ not_automated }}     |
 | `serve`    | {{ fully_supported }} | {{community_supported}} | {{community_supported}} |
 | `validate` | {{ fully_supported }} | {{ work_partially }}    | {{ work_partially }}    |
 
@@ -308,11 +408,17 @@ tested rather than fully.
 
 The macOS and Windows cells above are measured from CI, not estimated.
 **macOS in CI means Apple silicon only.** `macos-latest` is arm64, so CI runs
-the `darwin-arm64` fixtures; the `darwin-amd64` set is run by
-`make test-int-darwin-all` on an Intel Mac and by nothing in CI. Every
-`add`, `help`, `serve` and `validate` cell describes a lane that runs on every
-push and passes. `autoadd` is genuinely untested on both: its fixture carries
-`skip: true`, so it asserts nothing. `render` has no fixture on any platform.
+the `darwin-arm64` fixtures; the `darwin-amd64` set is the same fixtures naming
+the Intel binary, run by hand on an Intel Mac and by nothing in CI. Every
+`add`, `help`, `serve` and `validate` cell describes a lane that runs for every
+pull request, and every push to `main` or `devel`, that changes more than
+documentation, and passes. `autoadd` is *partial* on both. On macOS it adds processes
+without their ports, users and groups, with a warning for the port and service
+types (fixture: `autoadd launchd` and `autoadd _www`). On Windows it adds
+services and processes, the latter without their ports, and reports a name that
+matches nothing; a group name, a local account name and a file path still stop
+it (fixture: `autoadd svchost.exe` and `autoadd nosuchthing9`). `render` has a
+fixture on macOS only; on Windows it was measured working, not automated.
 
 **Check rather than trust this table.** The workflow derives its target from
 `go env`, so reading the workflow tells you a lane is wired up, not that it ran.
@@ -334,6 +440,19 @@ Run all of the `darwin`/`windows` integration tests:
 make test-int-validate-darwin-amd64
 make test-int-validate-windows-amd64
 ```
+
+Those targets build the binary first, so they need Go. On an Intel Mac without
+Go, put the release binary at `release/syver-darwin-amd64` in a checkout and
+run the scripts directly:
+
+```bash
+bash integration-tests/run-validate-tests.sh darwin-amd64
+bash integration-tests/run-serve-tests.sh darwin-amd64
+```
+
+`make test-int-darwin-all` runs both the amd64 and the arm64 sets and builds
+both binaries, so it needs Go, and it cannot pass on an Intel Mac, which cannot
+run the arm64 binary.
 
 The script finds all goss spec files within `integration-tests` then filters to just ones matching the passed OS-name,
 then runs `validate` against them.

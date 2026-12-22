@@ -56,7 +56,8 @@ var ErrServiceWindowsAttrUnsupported = errors.New("service start-type/delayed-st
 var ErrServiceMaskedUnsupported = errors.New("service masked is only supported on systemd")
 
 // noMaskConcept supplies Masked for the non-Windows backends that have no mask
-// concept: ServiceInit (which also serves Alpine and darwin) and ServiceUpstart.
+// concept: ServiceInit (which also serves Alpine), ServiceUpstart and
+// ServiceLaunchd.
 // ServiceWindows has its own Masked, which wraps the same sentinel with a hint
 // that only makes sense there. Kept separate from windowsOnlyServiceAttrs, which is
 // Windows-attributes-only by name and is deliberately not given to
@@ -68,9 +69,9 @@ func (noMaskConcept) Masked() (bool, error) {
 }
 
 // windowsOnlyServiceAttrs supplies those six accessors for ServiceInit,
-// ServiceUpstart and ServiceSystemd by embedding, rather than repeating eighteen
-// near-identical stubs across three files. Adding a seventh Windows attribute
-// means one method here, not four.
+// ServiceUpstart, ServiceSystemd and ServiceLaunchd by embedding, rather than
+// repeating near-identical stubs across four files. Adding a seventh Windows
+// attribute means one method here, not five.
 //
 // Deliberately NOT given to ServiceWindows, which implements all six for real.
 type windowsOnlyServiceAttrs struct{}

@@ -16,7 +16,9 @@ if [[ "${os}" == "linux" && "${arch}" == "amd64" ]]; then
   exit 1
 fi
 
-repo_root="$(git rev-parse --show-toplevel)"
+# ci/lib/setup.sh has already cd'd to the repository root and exported it, so
+# this also works in a copy of the tree without .git.
+repo_root="${REPO_ROOT}"
 export SYVER_BINARY="${repo_root}/release/syver-${platform_spec}"
 log_info "Using: '${SYVER_BINARY}', cwd: '$(pwd)', os: ${os}"
 
@@ -46,6 +48,13 @@ fi
 # `|| actual=$?` is what makes this safe: a command on the left of `||` is
 # exempt from both errexit and the ERR trap, so a non-zero exit is captured
 # rather than fatal. Do not "simplify" it to a bare call.
+#
+# The `trap - ERR` inside the command substitution is for bash 3.2, the
+# /bin/bash on macOS. setup.sh sets `set -E`, so the subshell inherits the ERR
+# trap, and bash 3.2 fires it inside `$(...)` even with `|| actual=$?` outside:
+# every fixture that is meant to exit non-zero printed a stack trace there.
+# Clearing the trap in the subshell leaves the exit status to `|| actual=$?`;
+# bash 5 behaves the same with or without it.
 #
 # Mismatches are counted and reported at the END rather than exiting on the
 # first one, so a single bad fixture can no longer hide the state of every
@@ -89,18 +98,34 @@ fi
 #     Windows fixtures declare expect-skipped only where it has been seeded
 #     from a real run on that platform (mount.goss.yaml, 0), never by
 #     inference from another one.
-#   * `Failed` is host-dependent by design and is NOT pinned here. That is what
-#     the exit code above is for.
+#   * `Failed` is host-dependent by design and is NOT pinned in general. That is
+#     what the exit code above is for.
 #
-# Both directives are optional: absent means unchecked, so a new fixture is not
-# blocked on someone knowing its numbers. Declaring them is how a fixture stops
-# being able to shrink silently.
+# TWO MORE, for a fixture whose point is that its checks FAIL (expect-exit: 1):
+#
+#   # expect-failed: N    how many assertions must fail
+#   # expect-output: TEXT a line the output must contain (fixed string; the
+#                         directive may be repeated, and every TEXT must appear)
+#
+# WHY. An exit code of 1 and a count cannot tell "fails with the error that
+# says the check is not supported" from "reads a wrong value and fails some of
+# the checks for that reason". The macOS fixtures for checks Syver cannot read
+# there (service, port, kernel-param, mount opts) met expect-exit and
+# expect-count with a release that read every service as stopped. Pinning the
+# failure count and the error text is what makes them fail there.
+#
+# All of these directives are optional: absent means unchecked, so a new fixture
+# is not blocked on someone knowing its numbers. Declaring them is how a fixture
+# stops being able to shrink silently.
 declare -i mismatches=0
 declare -i fixtures=0 total_count=0 total_skipped=0
 
 # Reads `# <name>: N` from a fixture. Prints the number, or nothing when the
 # directive is absent, so the caller can tell "declared 0" from "not declared".
 read_directive() {
+  # Called inside $(...): clear the ERR trap there for bash 3.2, as for the
+  # validate capture below, since an absent directive makes grep exit 1.
+  trap - ERR
   local name="$1" file="$2"
   grep -m1 -oE "^[[:space:]]*#[[:space:]]*${name}:[[:space:]]*[0-9]+" "${file}" \
     | grep -oE '[0-9]+$' || true
@@ -113,6 +138,7 @@ for file in $(find integration-tests -type f -name "*.goss.yaml" | grep "/${sear
   fi
   want_count="$(read_directive 'expect-count' "${file}")"
   want_skipped="$(read_directive 'expect-skipped' "${file}")"
+  want_failed="$(read_directive 'expect-failed' "${file}")"
 
   args=(
     "-g=${file}"
@@ -124,7 +150,7 @@ for file in $(find integration-tests -type f -name "*.goss.yaml" | grep "/${sear
   # back; echoed so a failing run still shows what failed, which is the whole
   # value of the log on a platform nobody can reproduce locally.
   actual=0
-  output="$("${SYVER_BINARY}" "${args[@]}" 2>&1)" || actual=$?
+  output="$(trap - ERR; "${SYVER_BINARY}" "${args[@]}" 2>&1)" || actual=$?
   printf '%s\n' "${output}"
 
   if [[ "${actual}" -ne "${expected}" ]]; then
@@ -142,7 +168,7 @@ for file in $(find integration-tests -type f -name "*.goss.yaml" | grep "/${sear
     # Not fatal on its own -- but a fixture that declared numbers and produced
     # no summary has not been checked, and silence is exactly the failure mode
     # this block exists to remove.
-    if [[ -n "${want_count}${want_skipped}" ]]; then
+    if [[ -n "${want_count}${want_skipped}${want_failed}" ]]; then
       log_error "${file}: declares expectations but produced no summary line"
       mismatches+=1
     fi
@@ -151,6 +177,7 @@ for file in $(find integration-tests -type f -name "*.goss.yaml" | grep "/${sear
 
   got_count="$(sed -E 's/Count: ([0-9]+).*/\1/' <<< "${summary}")"
   got_skipped="$(sed -E 's/.*Skipped: ([0-9]+)/\1/' <<< "${summary}")"
+  got_failed="$(sed -E 's/.*Failed: ([0-9]+),.*/\1/' <<< "${summary}")"
   fixtures+=1
   total_count+="${got_count}"
   total_skipped+="${got_skipped}"
@@ -162,6 +189,20 @@ for file in $(find integration-tests -type f -name "*.goss.yaml" | grep "/${sear
   if [[ -n "${want_skipped}" && "${got_skipped}" -ne "${want_skipped}" ]]; then
     log_error "${file}: expected ${want_skipped} skipped, got ${got_skipped}"
     mismatches+=1
+  fi
+  if [[ -n "${want_failed}" && "${got_failed}" -ne "${want_failed}" ]]; then
+    log_error "${file}: expected ${want_failed} failed, got ${got_failed}"
+    mismatches+=1
+  fi
+  wants="$(trap - ERR; grep -E '^[[:space:]]*#[[:space:]]*expect-output:' "${file}" \
+    | sed -E 's/^[[:space:]]*#[[:space:]]*expect-output:[[:space:]]*//')" || true
+  if [[ -n "${wants}" ]]; then
+    while IFS= read -r want; do
+      if ! grep -qF -- "${want}" <<< "${output}"; then
+        log_error "${file}: output does not contain: ${want}"
+        mismatches+=1
+      fi
+    done <<< "${wants}"
   fi
 done
 

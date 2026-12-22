@@ -1,4 +1,4 @@
-# expect-count: 2
+# expect-count: 4
 # expect-skipped is deliberately absent: these fixtures skip a
 # different number of assertions on a real Windows host than when
 # driven from another platform. Seed it from a Windows run only.
@@ -19,4 +19,13 @@ command:
     stdout:
     - "Adding Addr"
     stderr: []
+    timeout: 30000
+  # Windows cannot read the socket table (gopsutil: "not implemented yet"),
+  # so add refuses instead of writing listening: false. cmd's && and || keep
+  # pass and fail apart while the temp file is removed either way.
+  "add port tcp:135":
+    exit-status: 1
+    exec: release\syver-windows-amd64 -g %TEMP%\syver-fixture-add-port.yaml add port tcp:135 && (del /q %TEMP%\syver-fixture-add-port.yaml 2>nul & exit 0) || (del /q %TEMP%\syver-fixture-add-port.yaml 2>nul & exit 1)
+    stderr:
+    - "/not implemented yet/"
     timeout: 30000
