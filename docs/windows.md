@@ -150,6 +150,15 @@ calls `setsid` escapes the process group and survives. A command that *succeeds*
 is never touched, so a check that deliberately starts a background process and
 exits zero leaves it running.
 
+**`user:` and `group:` read a name that belongs to the other kind of account
+as absent.** `Administrators` is a group, so `user: Administrators: {exists:
+false}` passes, and `syver add user Administrators` writes `exists: false`;
+the same goes for an account name such as `Administrator` under `group:`, a
+group such as `Everyone` under `user:`, and the computer's own name under
+either. Before 0.25.0 these failed with `user: should be user account type, not
+4` or `lookupGroupName: should be group account type, not 1`. `SYSTEM` exists
+under both, as before.
+
 **`user:` `groups` lists the local groups an account belongs to, plus its
 primary group.** Membership through a nested group counts. The primary group is
 `None` for a local account and `Domain Users` for a domain account. Names have
@@ -303,34 +312,20 @@ rather than answering with an empty value.
 ### `autoadd` on Windows
 
 `syver autoadd` tries each name as every type it can add. On Windows it works
-for a service name, and for the name of a running process (`svchost.exe`),
+for a service name, for a group or account name, which is added as the one
+kind of account it is, and for the name of a running process (`svchost.exe`),
 which is added without its listening ports, with a warning. A name that
 matches nothing ends with `autoadd found no resource matching "<name>"`.
 Before 0.25.0, a running process's name stopped `autoadd` because it could not
 read the socket table (`not implemented yet`), and most other names that were
 not a service stopped it with `service not found` (a local account name and a
-file path stopped earlier, with the errors listed below); either way nothing
-was written.
+file path stopped earlier, with errors of their own); either way nothing was
+written.
 
-Some names still stop `autoadd` with an error and write nothing. It may print
-an `Adding` line for one of them first; nothing is written:
-
-* a group name, such as `Administrators`: `user: should be user account type,
-  not 4`;
-* a local account name, such as `Administrator`: `lookupGroupName: should be
-  group account type, not 1`;
-* a file path, such as `C:/Windows/win.ini`: `The filename, directory name, or
-  volume label syntax is incorrect.`
-
-Use `syver add group`, `syver add user` and `syver add file` for those.
-
-The first two are one limitation, and it is wider than `autoadd`: **a name
-that exists as the other kind of account errors instead of reading as
-absent.** A group name under `user:`, or a user name under `group:`, fails
-`validate` with the errors above even for `exists: false`, and `syver add user
-Administrators` and `syver add group Administrator` fail with them. The same
-name under its own kind works: `syver add user Administrator`, `syver add group
-Administrators`.
+A file path, such as `C:/Windows/win.ini`, still stops `autoadd` with `The
+filename, directory name, or volume label syntax is incorrect.` It may print
+an `Adding File` line first; nothing is written. Use `syver add file` for a
+file.
 
 ## What is actually tested
 
@@ -346,22 +341,22 @@ that two fixtures assert nothing at all.
 
 | Fixture | Live entries | Assertions | Notes |
 | --- | --- | --- | --- |
-| `gossfile` | 13 of 13 | 62 | aggregate of the others, so its count is the sum of theirs |
+| `gossfile` | 13 of 13 | 64 | aggregate of the others, so its count is the sum of theirs |
 | `command` | 6 of 6 | 18 | |
 | `registry` | 12 of 15 | 20 | 3 skipped: one GPO-delivered, two Defender view-difference |
 | `file` | 3 of 3 | 11 | includes an absent-file case, and owner plus `acl`/`acl-sid` on a system path |
 | `http` | 1 of 1 | 3 | |
-| `group` | 3 of 3 | 3 | includes an absent-account case |
+| `group` | 4 of 4 | 4 | includes an absent-account case, and an account name (`Guest`) read as absent |
 | `addr` | 2 of 2 | 2 | |
 | `dns` | 1 of 1 | 2 | |
 | `interface` | 2 of 2 | 2 | includes an absent-adapter case |
 | `process` | 2 of 2 | 2 | |
 | `mount` | 1 of 1 | 3 | drive letter `c:` |
 | `service` | 2 of 2 | 9 | the six SCM attributes, and a real MULTI_SZ dependency list |
-| `user` | 2 of 2 | 3 | includes an absent-account case, and `groups` on `Guest` |
-| `add` | 2 of 2 | 4 | `add addr`, and `add port` refusing rather than writing `listening: false` |
+| `user` | 3 of 3 | 4 | includes an absent-account case, a group name (`Administrators`) read as absent, and `groups` on `Guest` |
+| `add` | 4 of 4 | 8 | `add addr`, `add port` refusing rather than writing `listening: false`, and `add user` / `add group` with a name of the other kind writing `exists: false` |
 | `help`, `validate` | 1 of 1 each | 2 each | CLI command fixtures |
-| `autoadd` | 2 of 2 | 5 | a process (`svchost.exe`) and a name that matches nothing |
+| `autoadd` | 4 of 4 | 9 | a process (`svchost.exe`), a group (`Administrators`), a user (`Guest`) and a name that matches nothing |
 | `package` | **0 of 1** | 2 | asserts nothing |
 | `pkg-baseline` | 1 of 1 | 2 | asserts the unsupported error: both results must fail, never skip or pass |
 | `port` | **0 of 1** | 2 | asserts nothing |
@@ -382,7 +377,8 @@ as a failure.
 
 The `user:` and `group:` fixtures each assert that a deliberately absent account
 reports `exists: false` without erroring. Those two cases exist because that
-exact behaviour regressed once.
+exact behaviour regressed once. Each also asserts `exists: false` for a name of
+the other kind of account, which failed with an error before 0.25.0.
 
 ## Host identity on Windows
 
@@ -533,6 +529,10 @@ being checked.
 * `syver autoadd` with a name that is neither a service nor a running process
   no longer stops with `service not found` (0.25.0). See [`autoadd` on Windows](#autoadd-on-windows)
   for the names that still stop it.
+* `user:` and `group:` read a name that exists as the other kind of account,
+  such as `user: Administrators`, as absent, and `syver add` and `syver
+  autoadd` accept it, instead of failing with `should be user account type` or
+  `should be group account type` (0.25.0).
 * `kernel-param:` `value` fails with `kernel-param is not supported on this
   platform` instead of an error naming a `\proc\sys` path (0.25.0).
 

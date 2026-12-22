@@ -377,8 +377,12 @@ In 0.25.0:
 * `syver autoadd` with a name that is not a Windows service no longer stops with
   `service not found`: the service type is skipped and the other types are
   tried. A name that matches nothing ends with `autoadd found no resource
-  matching "<name>"`. A group name, a local account name and a file path still
-  stop `autoadd`; see [Windows](windows.md#autoadd-on-windows).
+  matching "<name>"`. A file path still stops `autoadd`; see
+  [Windows](windows.md#autoadd-on-windows).
+* `user:` and `group:` read a name that exists as the other kind of account,
+  such as a group name under `user:`, as absent, and `syver add` and `syver
+  autoadd` accept it. They failed with `should be user account type` or
+  `should be group account type`, even for `exists: false`.
 * `kernel-param:` `value` fails with `kernel-param is not supported on this
   platform (no /proc/sys); on Windows use registry: instead` instead of an
   error naming a `\proc\sys` path.
@@ -415,10 +419,11 @@ pull request, and every push to `main` or `devel`, that changes more than
 documentation, and passes. `autoadd` is *partial* on both. On macOS it adds processes
 without their ports, users and groups, with a warning for the port and service
 types (fixture: `autoadd launchd` and `autoadd _www`). On Windows it adds
-services and processes, the latter without their ports, and reports a name that
-matches nothing; a group name, a local account name and a file path still stop
-it (fixture: `autoadd svchost.exe` and `autoadd nosuchthing9`). `render` has a
-fixture on macOS only; on Windows it was measured working, not automated.
+services, processes (without their ports), groups and users, and reports a
+name that matches nothing; a file path still stops it (fixture: `autoadd
+svchost.exe`, `autoadd Administrators`, `autoadd Guest` and `autoadd
+nosuchthing9`). `render` has a fixture on macOS only; on Windows it was
+measured working, not automated.
 
 **Check rather than trust this table.** The workflow derives its target from
 `go env`, so reading the workflow tells you a lane is wired up, not that it ran.

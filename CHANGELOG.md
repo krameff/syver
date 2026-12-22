@@ -39,12 +39,15 @@
     process, such as `svchost.exe`, because it could not read the socket
     table, and for most other names that were not a Windows service with
     "service not found"; either way it wrote nothing. A process name is now
-    added without its ports, and a name that matches nothing reports that.
-    Some names still fail on Windows: a name that exists as the other kind of
-    account (a group name such as `Administrators`, a local account name such
-    as `Administrator`), which also fails `user:` and `group:` checks and
-    `syver add` instead of reading as absent, and a file path; see Windows in
-    the documentation
+    added without its ports, a group or account name is added as the kind of
+    account it is, and a name that matches nothing reports that. A file path
+    still fails on Windows; see Windows in the documentation
+  - On Windows, `user:` and `group:` read a name that belongs to the other
+    kind of account as absent, so `user: Administrators: {exists: false}` and
+    `group: Administrator: {exists: false}` pass. Earlier releases failed
+    them with "should be user account type" or "should be group account
+    type", and `syver add user` with a group name, or `syver add group` with
+    an account name, failed instead of writing `exists: false`
   - On Linux, `user:` `shell` works on a host whose `/etc/passwd` has comment
     or blank lines; it failed for every account listed after such a line. On
     Windows, `kernel-param:` `value` now fails with "kernel-param is not

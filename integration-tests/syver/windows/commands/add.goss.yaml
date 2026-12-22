@@ -1,4 +1,4 @@
-# expect-count: 4
+# expect-count: 8
 # expect-skipped is deliberately absent: these fixtures skip a
 # different number of assertions on a real Windows host than when
 # driven from another platform. Seed it from a Windows run only.
@@ -28,4 +28,20 @@ command:
     exec: release\syver-windows-amd64 -g %TEMP%\syver-fixture-add-port.yaml add port tcp:135 && (del /q %TEMP%\syver-fixture-add-port.yaml 2>nul & exit 0) || (del /q %TEMP%\syver-fixture-add-port.yaml 2>nul & exit 1)
     stderr:
     - "/not implemented yet/"
+    timeout: 30000
+  # A name that exists as the other kind of account is recorded as absent,
+  # as a name that does not exist is. type prints what was written.
+  "add user Administrators":
+    exit-status: 0
+    exec: release\syver-windows-amd64 -g %TEMP%\syver-fixture-add-user.yaml add user Administrators && type %TEMP%\syver-fixture-add-user.yaml && (del /q %TEMP%\syver-fixture-add-user.yaml 2>nul & exit 0) || (del /q %TEMP%\syver-fixture-add-user.yaml 2>nul & exit 1)
+    stdout:
+    - "Adding User"
+    - "exists: false"
+    timeout: 30000
+  "add group Guest":
+    exit-status: 0
+    exec: release\syver-windows-amd64 -g %TEMP%\syver-fixture-add-group.yaml add group Guest && type %TEMP%\syver-fixture-add-group.yaml && (del /q %TEMP%\syver-fixture-add-group.yaml 2>nul & exit 0) || (del /q %TEMP%\syver-fixture-add-group.yaml 2>nul & exit 1)
+    stdout:
+    - "Adding Group"
+    - "exists: false"
     timeout: 30000

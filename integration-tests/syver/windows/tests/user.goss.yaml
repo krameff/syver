@@ -1,4 +1,4 @@
-# expect-count: 3
+# expect-count: 4
 # expect-skipped is deliberately absent: these fixtures skip a
 # different number of assertions on a real Windows host than when
 # driven from another platform. Seed it from a Windows run only.
@@ -41,10 +41,16 @@
 # returns raw ERROR_NONE_MAPPED, so a genuinely absent account was classified
 # as "the lookup could not run" and `exists: false` FAILED. If that regresses,
 # this fixture goes red.
+#
+# Administrators is the same guard for a name that exists as the other kind of
+# account: a group, which os/user refuses as a user with an error of its own.
+# It reads as absent; before 0.25.0 `exists: false` failed for it.
 user:
   Guest:
     exists: true
     groups:
       contain-element: Guests
   syver-no-such-user-ffffffff:
+    exists: false
+  Administrators:
     exists: false
