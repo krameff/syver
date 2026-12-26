@@ -12,7 +12,7 @@ require (
 	github.com/hashicorp/logutils v1.0.0
 	github.com/miekg/dns v1.1.74
 	github.com/moby/sys/mountinfo v0.8.0
-	github.com/onsi/gomega v1.46.0
+	github.com/onsi/gomega v1.47.3
 	github.com/patrickmn/go-cache v2.1.0+incompatible
 	github.com/prometheus/client_golang v1.25.0
 	github.com/prometheus/common v0.74.0
