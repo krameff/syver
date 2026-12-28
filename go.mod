@@ -12,7 +12,7 @@ require (
 	github.com/hashicorp/logutils v1.0.0
 	github.com/miekg/dns v1.1.74
 	github.com/moby/sys/mountinfo v0.8.0
-	github.com/onsi/gomega v1.46.0
+	github.com/onsi/gomega v1.47.3
 	github.com/patrickmn/go-cache v2.1.0+incompatible
 	github.com/prometheus/client_golang v1.25.0
 	github.com/prometheus/common v0.74.0
@@ -20,8 +20,8 @@ require (
 	github.com/sergi/go-diff v1.4.5
 	github.com/shirou/gopsutil/v4 v4.26.11
 	github.com/stretchr/testify v1.12.1
-	github.com/tidwall/gjson v1.21.3
-	github.com/urfave/cli/v3 v3.15.2
+	github.com/tidwall/gjson v1.22.1
+	github.com/urfave/cli/v3 v3.16.2
 	go.yaml.in/yaml/v2 v2.4.5
 	go.yaml.in/yaml/v3 v3.0.6
 	golang.org/x/sys v0.51.0
@@ -50,8 +50,8 @@ require (
 	github.com/rogpeppe/go-internal v1.16.0 // indirect
 	github.com/spf13/cast v1.10.0 // indirect
 	github.com/stretchr/objx v0.9.0 // indirect
-	github.com/tidwall/match v1.2.0 // indirect
-	github.com/tidwall/pretty v1.3.1 // indirect
+	github.com/tidwall/match v1.2.2 // indirect
+	github.com/tidwall/pretty v1.3.2 // indirect
 	github.com/tklauser/go-sysconf v0.4.0 // indirect
 	github.com/tklauser/numcpus v0.12.0 // indirect
 	github.com/yusufpapurcu/wmi v1.2.4 // indirect
