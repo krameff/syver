@@ -1,0 +1,11 @@
+# expect-exit: 1
+# expect-count: 1
+# expect-skipped: 0
+# expect-failed: 1
+# expect-output: kernel-param: not supported on macOS yet; Syver does not read sysctl
+---
+# kernel-param: is not supported on macOS yet (there is no /proc/sys): the
+# check fails with an error saying so.
+kernel-param:
+  kern.ostype:
+    value: Darwin

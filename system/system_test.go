@@ -75,6 +75,10 @@ func TestDetectors(t *testing.T) {
 
 		// Windows short-circuits the service manager before anything else.
 		{"windows", "empty", "windows", []string{"systemctl"}, "", "", "windows"},
+
+		// So does macOS: launchd, even with a Homebrew systemctl on PATH.
+		{"darwin, nothing on PATH", "empty", "darwin", nil, "", "", "launchd"},
+		{"darwin with systemctl on PATH", "empty", "darwin", []string{"systemctl"}, "", "", "launchd"},
 	}
 
 	for _, tt := range tests {

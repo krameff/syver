@@ -1,0 +1,11 @@
+# expect-count: 2
+# expect-skipped: 0
+---
+command:
+  "render":
+    exit-status: 0
+    exec: "release/syver-darwin-arm64 -g integration-tests/syver/darwin-arm64/commands/validate-input.yaml render"
+    stdout:
+      - "file:"
+    stderr: []
+    timeout: 5000

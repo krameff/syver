@@ -43,12 +43,13 @@ func (u *DefUser) Username() string {
 }
 
 // entry returns the account as os/user reports it, or, where os/user does
-// not know it, as the host's directory lookup does (see lookupUser). The
-// error is exactly what the lookup returned, so an absent account still
-// gives os/user's UnknownUserError.
+// not know it, as the host's directory lookup does (see directoryPasswd). The
+// error is what the lookup returned, so an absent account still gives
+// os/user's UnknownUserError, as does, on Windows, a name that belongs to a
+// group (see lookupUserAccount).
 func (u *DefUser) entry() (*user.User, error) {
 	u.once.Do(func() {
-		u.usr, u.err = user.Lookup(u.username)
+		u.usr, u.err = lookupUserAccount(u.username)
 		var unknown user.UnknownUserError
 		if u.err == nil || !errors.As(u.err, &unknown) {
 			return

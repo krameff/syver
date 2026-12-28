@@ -55,9 +55,14 @@ var docExampleOwners = map[string]string{
 	// docs/platforms.md
 	"fips-platforms-table": "util.TestFIPSModeOnThisPlatform",
 	// docs/windows.md
-	"fips-win-mode":     "internal/repotest.TestDocsFIPSWindowsExamples",
-	"fips-win-verify":   "internal/repotest.TestDocsFIPSWindowsExamples",
-	"fips-win-registry": "internal/repotest.TestDocsFIPSWindowsExamples",
+	"fips-win-mode":        "internal/repotest.TestDocsFIPSWindowsExamples",
+	"fips-win-verify":      "internal/repotest.TestDocsFIPSWindowsExamples",
+	"fips-win-registry":    "internal/repotest.TestDocsFIPSWindowsExamples",
+	"port-win-rpc":         "internal/syver.TestDocsPortWindowsExamples",
+	"port-win-dualstack":   "internal/syver.TestDocsPortWindowsExamples",
+	"port-win-v6only":      "internal/syver.TestDocsPortWindowsExamples",
+	"port-win-netstat":     "internal/syver.TestDocsPortWindowsExamples",
+	"port-win-unconfirmed": "internal/syver.TestDocsPortWindowsExamples",
 	// docs/package-versions.md
 	"pv-order-rpm":     "internal/syver.TestDocsOrderingTablesMatchOracle",
 	"pv-order-dpkg":    "internal/syver.TestDocsOrderingTablesMatchOracle",
@@ -99,6 +104,14 @@ var docExampleOwners = map[string]string{
 	"e2e:debug-sources":               "ci/host-identity-e2e.sh",
 	// docs/gossfile.md
 	"gossfile-hostname": "internal/syver.TestDocHostnameExamples",
+	// docs/macos.md
+	"macos-user":            "internal/syver.TestDocMacOSExamples",
+	"macos-process":         "internal/syver.TestDocMacOSExamples",
+	"macos-not-yet":         "internal/syver.TestDocMacOSExamples",
+	"macos-not-yet-errors":  "internal/syver.TestDocMacOSExamples",
+	"macos-command-checks":  "internal/syver.TestDocMacOSExamples",
+	"macos-add-port":        "internal/syver.TestDocMacOSExamples",
+	"macos-autoadd-launchd": "internal/syver.TestDocMacOSExamples",
 }
 
 // TestDocExamplesAreOwned (T-DOC0): every example marker in README.md and

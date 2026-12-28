@@ -156,8 +156,12 @@ var listProcesses = process.Processes
 // a gopsutil method on its pointers: Pids reads only proc.Pid, which gopsutil
 // never writes after construction, and processStatus and processUser below
 // read through a private copy.
+//
+// The name itself is platformProcessName's: gopsutil's Name everywhere but
+// macOS (process_name_other.go), and Linux's naming rule on macOS
+// (process_name_darwin.go).
 var processName = func(p *process.Process) (string, error) {
-	return p.Name()
+	return platformProcessName(p)
 }
 
 // processStatus and processUser read through a Process built from the PID

@@ -4,6 +4,7 @@ package system
 
 import (
 	"errors"
+	"os/user"
 
 	"golang.org/x/sys/windows"
 )
@@ -31,4 +32,37 @@ import (
 // probe, which is why that one uses a structural check too.
 func lookupAbsenceIsPlatformSpecific(err error) bool {
 	return errors.Is(err, windows.ERROR_NONE_MAPPED)
+}
+
+// lookupUserAccount is os/user's Lookup, except that a name belonging to an
+// account os/user does not accept as a user, such as the group
+// Administrators, is reported as UnknownUserError: there is no user of that
+// name. See isOtherKindOfAccount.
+func lookupUserAccount(name string) (*user.User, error) {
+	u, err := user.Lookup(name)
+	if isOtherKindOfAccount(name, err, lookupAccountSID, isUserSIDType) {
+		return nil, user.UnknownUserError(name)
+	}
+	return u, err
+}
+
+// lookupGroupAccount is lookupUserAccount's counterpart for groups: a name
+// belonging to a user account, such as Administrator, is reported as
+// UnknownGroupError.
+func lookupGroupAccount(name string) (*user.Group, error) {
+	g, err := user.LookupGroup(name)
+	if isOtherKindOfAccount(name, err, lookupAccountSID, acceptsGroup) {
+		return nil, user.UnknownGroupError(name)
+	}
+	return g, err
+}
+
+// lookupAccountSID resolves name with LookupAccountName on the local machine,
+// as os/user does.
+func lookupAccountSID(name string) (string, uint32, error) {
+	sid, _, sidType, err := windows.LookupSID("", name)
+	if err != nil {
+		return "", 0, err
+	}
+	return sid.String(), sidType, nil
 }

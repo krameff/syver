@@ -1,0 +1,18 @@
+# expect-exit: 1
+# expect-count: 3
+# expect-skipped: 0
+# expect-failed: 2
+# expect-output: mount: opts is not supported on macOS yet
+# expect-output: mount: vfs-opts is not supported on macOS yet
+---
+# opts and vfs-opts are not supported on macOS yet: each check fails with an
+# error saying so, rather than reading [] (which failed these checks too, so
+# the error text is what this fixture asserts). The system volume is mounted
+# read-only, so these pass once they are read.
+mount:
+  /:
+    exists: true
+    opts:
+      contain-element: read-only
+    vfs-opts:
+      contain-element: read-only

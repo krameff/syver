@@ -3,6 +3,8 @@ package system
 import (
 	"context"
 	"errors"
+	"fmt"
+	"os"
 	"runtime"
 	"testing"
 	"time"
@@ -35,25 +37,73 @@ func newTestConfig(t *testing.T) util.Config {
 // TestMountLookupStillRunsOnSupportedPlatforms is the regression guard for the
 // half of this change that carries risk.
 //
-// The POSIX lookup must still run: a bogus mountpoint comes back as
-// ErrMountpointNotFound, the everyday "ran and found nothing" answer, and must
-// NOT come back as ErrMountUnsupported. Confusing those two is the defect
-// FEAT-013 fixed on Windows, in reverse.
+// The POSIX lookup must still run: a bogus mountpoint is the everyday "ran and
+// found nothing" answer, which Exists reports as (false, nil) and the other
+// attributes as ErrMountpointNotFound. It must NOT come back as
+// ErrMountUnsupported. Confusing those two is the defect FEAT-013 fixed on
+// Windows, in reverse.
+//
+// REVERT-PROOF: drop the ErrMountpointNotFound case from DefMount.Exists and
+// Exists returns "mountpoint not found", the error that made `exists: false`
+// impossible to pass on a path that is not a mount point.
 func TestMountLookupStillRunsOnSupportedPlatforms(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("POSIX mount table; windows is covered by mount_windows_test.go")
 	}
 
 	m := NewDefMount(context.Background(), "/syver-no-such-mountpoint-ffffffff", nil, newTestConfig(t))
-	_, err := m.Exists()
-	if err == nil {
-		t.Fatal("Exists() on a bogus mountpoint returned nil error, want ErrMountpointNotFound")
+	exists, err := m.Exists()
+	if err != nil || exists {
+		t.Fatalf("Exists() on a bogus mountpoint = (%v, %v), want (false, nil)", exists, err)
 	}
+	_, err = m.Filesystem()
 	if errors.Is(err, ErrMountUnsupported) {
-		t.Fatalf("Exists() = %v; the capability check short-circuited a platform that DOES support mount", err)
+		t.Fatalf("Filesystem() = %v; the capability check short-circuited a platform that DOES support mount", err)
 	}
 	if !errors.Is(err, ErrMountpointNotFound) {
-		t.Fatalf("Exists() = %v, want ErrMountpointNotFound", err)
+		t.Fatalf("Filesystem() = %v, want ErrMountpointNotFound", err)
+	}
+}
+
+// TestMountExistsAnswersOnlyNotFound pins which lookup outcomes Exists turns
+// into an answer. Only "ran and found nothing" reads as false; everything else,
+// a timeout, a permission error reading a mount's usage, a Windows folder path,
+// stays an error, so it cannot pass an `exists: false` check. The setup state
+// is set directly so every case runs on every platform.
+//
+// REVERT-PROOF: the first two cases fail without the ErrMountpointNotFound
+// case in Exists; the error cases fail if Exists returns (false, nil) for every
+// setup error.
+func TestMountExistsAnswersOnlyNotFound(t *testing.T) {
+	timeout := errors.New("getMount operation timed out after 1s")
+	tests := []struct {
+		name       string
+		setupErr   error
+		found      bool
+		wantExists bool
+		wantErr    error
+	}{
+		{"not found", ErrMountpointNotFound, false, false, nil},
+		{"not found, wrapped", fmt.Errorf("lookup: %w", ErrMountpointNotFound), false, false, nil},
+		{"timeout", timeout, false, false, timeout},
+		{"usage unreadable", os.ErrPermission, true, false, os.ErrPermission},
+		{"windows folder path", &mountpointFormError{mountpoint: `C:\mnt`}, false, false, ErrMountUnsupported},
+		{"found", nil, true, true, nil},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			m := &DefMount{mountPoint: "/x", loaded: true, exists: tc.found, err: tc.setupErr}
+			exists, err := m.Exists()
+			if exists != tc.wantExists {
+				t.Errorf("Exists() = %v, want %v", exists, tc.wantExists)
+			}
+			if tc.wantErr == nil && err != nil {
+				t.Errorf("Exists() error = %v, want nil", err)
+			}
+			if tc.wantErr != nil && !errors.Is(err, tc.wantErr) {
+				t.Errorf("Exists() error = %v, want %v", err, tc.wantErr)
+			}
+		})
 	}
 }
 

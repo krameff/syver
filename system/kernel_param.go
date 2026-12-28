@@ -34,9 +34,11 @@ func (k *DefKernelParam) Key() string {
 	return k.key
 }
 
-// ErrKernelParamUnsupported is returned by Exists when the host has no
-// /proc/sys filesystem to query at all -- most notably Windows, which has no
-// procfs concept, but any other host missing procfs hits the same path.
+// ErrKernelParamUnsupported is returned by Value and Exists when the host has
+// no /proc/sys filesystem to query at all -- most notably Windows, which has no
+// procfs concept, but any other host missing procfs hits the same path. On
+// macOS the error carries its own text and still matches this sentinel (see
+// kernelParamUnsupported).
 //
 // Value is a single os.ReadFile of the key's path under procSysPath, so a missing
 // individual key and a missing /proc/sys tree both surface as the identical
@@ -63,8 +65,8 @@ var procSysExists = func() bool {
 
 func (k *DefKernelParam) Exists() (bool, error) {
 	if _, err := k.Value(); err != nil {
-		if !procSysExists() {
-			return false, ErrKernelParamUnsupported
+		if errors.Is(err, ErrKernelParamUnsupported) {
+			return false, err
 		}
 		return false, nil
 	}
@@ -75,7 +77,13 @@ func (k *DefKernelParam) Exists() (bool, error) {
 // becomes a path separator under procSysPath, and surrounding whitespace is
 // trimmed. This is exactly what github.com/lorenzosaino/go-sysctl's Get did,
 // which syver used for this one call until it was replaced by these few lines.
+//
+// On a host with no /proc/sys at all the answer is kernelParamUnsupported's
+// error, not the read's: "open /proc/sys/kern/ostype" says nothing about why.
 func (k *DefKernelParam) Value() (string, error) {
+	if !procSysExists() {
+		return "", kernelParamUnsupported()
+	}
 	data, err := os.ReadFile(filepath.Join(procSysPath, strings.ReplaceAll(k.key, ".", "/")))
 	if err != nil {
 		return "", err

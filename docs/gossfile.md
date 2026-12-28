@@ -713,6 +713,12 @@ kernel-param:
 
 To see the full list of current values, run `sysctl -a`.
 
+`kernel-param:` reads `/proc/sys`. On macOS it is not supported yet and fails
+with `kernel-param: not supported on macOS yet; Syver does not read sysctl`; a
+`command:` check running `sysctl -n <name>` works there instead. See
+[macOS](macos.md#not-supported-on-macos-yet). On Windows it fails with
+`kernel-param is not supported on this platform`.
+
 ### mount
 
 Validates mount point attributes.
@@ -739,6 +745,18 @@ mount:
     usage: #% of blocks used in this mountpoint
       lt: 95
 ```
+
+A path that is not a mount point (on Windows, a drive letter that is not in
+use; Windows `mount:` checks drive letters only, and a folder path is an
+error) reads as `exists: false`, as a missing path
+does for `file`: `exists: false` passes, `exists: true` fails, and the other
+attributes are skipped. A mount that cannot be read, such as one whose usage
+the user running Syver is not allowed to query, errors instead.
+
+On macOS, `opts` and `vfs-opts` are not supported yet: each fails with an error
+(`mount: opts is not supported on macOS yet`) rather than reading an empty list.
+`exists`, `source`, `filesystem` and `usage` work. See
+[macOS](macos.md#not-supported-on-macos-yet).
 
 ### matching
 
@@ -1132,6 +1150,13 @@ Validates the state of a local port.
     counted for `tcp:N`.
     ([background](https://github.com/goss-org/goss/issues/149))
 
+    On Windows, a socket on `[::]:N` that also accepts IPv4 is listed by
+    Windows in its IPv4 table as well, so it counts for `tcp:N` / `udp:N` with
+    `ip` `0.0.0.0` and for `tcp6:N` / `udp6:N`, with nothing to detect. Windows
+    lists a socket on an IPv4-mapped address like an IPv4 one, so where a
+    `tcp6:N` / `udp6:N` answer depends on telling them apart, the check fails
+    with `unable to confirm`. See [Windows](windows.md#port-on-windows).
+
 The key is `network:port`. The network is one of `tcp`, `tcp6`, `udp` or
 `udp6`, and `tcp4` and `udp4` are accepted as other names for `tcp` and `udp`,
 which mean IPv4 (including the sockets above). A bare port number
@@ -1159,13 +1184,23 @@ port:
     `pid` is only populated when the OS lets syver map the socket back to its
     owning process (this needs the same access as reading `/proc/<pid>/fd` on
     Linux). If the owner can't be resolved, that connection is left out of
-    `pid` rather than reported as PID `0`.
+    `pid` rather than reported as PID `0`. On Windows the owning process is
+    reported for every socket, whether or not syver runs as an administrator;
+    ports opened through HTTP.sys or by the kernel belong to pid `4`, so their
+    `pid` list is `[4]`.
 
 !!! note
     `syver add`/discovery does not auto-populate `pid`, unlike the other
     attributes on this page -- PIDs get reassigned on every restart, so a
     value captured at `add` time would already be stale by the time the
     gossfile runs. Add `pid` by hand if you want it checked.
+
+!!! note
+    `syver add port` fails, rather than writing `listening: false`, when Syver
+    cannot read the host's listening sockets. On macOS `port:` is not supported
+    yet, and every check and `syver add port` fail with `port: not supported on
+    macOS yet; Syver does not read the socket table`. See
+    [macOS](macos.md#not-supported-on-macos-yet).
 
 ### process
 
@@ -1209,6 +1244,16 @@ process:
     For example, a process with the name `nginx: master process /usr/sbin/nginx` would be checked with the process `nginx`.
     To discover the binary of a pid run `cat -E /proc/<PID>/comm`.
 
+!!! note "macOS"
+    The kernel's short name for a process (what `ps -o ucomm` shows) holds at
+    most 16 characters. A name that long is extended to the program's full
+    name when that starts with it, so
+    `mDNSResponderHelper` is found as itself, as on Linux. As root the full name
+    comes from the process's command line; as a normal user, for another user's
+    process, from its executable's path, which is the same name unless the
+    program was started under another one. Either way the process is found. See
+    [macOS](macos.md#what-works).
+
 ### service
 
 Validates the state of a service.
@@ -1248,7 +1293,12 @@ On SysV init and Alpine (OpenRC), `running` is the exit status of
 `service <name> status`. On such a host without a `service` command (a minimal
 container, or OpenRC without its compatibility wrapper), it is the exit status
 of `/etc/init.d/<name> status`, and a service with no init script is not
-running. On macOS, which has no init scripts, `running` is false.
+running.
+
+On macOS, `service:` is not supported yet: `enabled`, `running` and
+`runlevels` fail with an error (`service: not supported on macOS yet; Syver does
+not read launchd`) rather than reading false, and `syver add service` fails the
+same way. See [macOS](macos.md#not-supported-on-macos-yet).
 
 #### Windows-only service attributes
 
@@ -1333,7 +1383,14 @@ user:
     35 seconds for each lookup (see [timeout values](#command)); a `user` check with `groups` makes up to three.
     Without `getent` on the host, only `/etc/passwd` is read.
 
-    On macOS, `shell` and `groups` are read from `/etc/passwd` and `/etc/group` only.
+!!! note "macOS"
+    Accounts are read through Directory Services, as every macOS tool reads them; `/etc/passwd` and `/etc/group`
+    are not used. `shell` is the login shell `getpwnam` returns (what `dscl . -read /Users/<name> UserShell` shows).
+    `groups` is every group the account is in, as `id -Gn <name>` lists them, including memberships held only in
+    Directory Services, such as your account's membership of `admin`, and groups macOS adds to every account such
+    as `everyone`. The list holds groups specific to one Mac, so list only the groups you care about: a list means
+    at least these, while `consist-of` means exactly these and fails when macOS adds a group. See
+    [macOS](macos.md#what-works).
 
 !!! note "Windows"
     `groups` lists the account's local groups and its primary group, without a domain prefix, and is the same

@@ -1,6 +1,17 @@
-# expect-count: 1
+# expect-count: 6
 # expect-skipped: 0
 ---
+# diskarbitrationd is a root daemon whose name is 16 characters, the most the
+# kernel's short name holds, so its full name has to be read another way;
+# Syver finds it as a normal user too.
 process:
+  launchd:
+    running: true
+    user: [root]
+  diskarbitrationd:
+    running: true
+    user: [root]
   bash:
     running: true
+  nosuchprocess9:
+    running: false

@@ -183,6 +183,9 @@ mount:
       and:
         - lt: 95
         - gt: 0
+  # A path that is not a mount point: exists: false passes.
+  "/syver-not-a-mount":
+    exists: false
 interface:
   eth0:
     exists: true

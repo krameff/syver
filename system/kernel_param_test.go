@@ -4,6 +4,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 )
 
@@ -93,5 +94,39 @@ func TestDefKernelParamValue_ReadsDottedKeyAsPath(t *testing.T) {
 	_, err = (&DefKernelParam{key: "net.ipv4.not_a_param"}).Value()
 	if !errors.Is(err, os.ErrNotExist) {
 		t.Errorf("Value() for a missing key error = %v, want os.ErrNotExist", err)
+	}
+}
+
+// With no /proc/sys, Value names the gap instead of failing to open a path
+// under it: on macOS with its own text, elsewhere (Windows, a container
+// without procfs) with the sentinel's. With /proc/sys present, a missing key
+// is still the open error.
+//
+// REVERT-PROOF: remove the procSysExists guard from Value and the open error
+// comes back.
+func TestKernelParamValueWithoutProcSys(t *testing.T) {
+	orig := procSysPath
+	t.Cleanup(func() { procSysPath = orig })
+
+	procSysPath = filepath.Join(t.TempDir(), "no-such-proc-sys")
+	_, err := (&DefKernelParam{key: "kern.ostype"}).Value()
+	if !errors.Is(err, ErrKernelParamUnsupported) {
+		t.Fatalf("Value() with no /proc/sys error = %v; want ErrKernelParamUnsupported", err)
+	}
+	want := ErrKernelParamUnsupported.Error()
+	if runtime.GOOS == "darwin" {
+		want = "kernel-param: not supported on macOS yet; Syver does not read sysctl"
+	}
+	if err.Error() != want {
+		t.Errorf("Value() error = %q, want %q", err, want)
+	}
+	if exists, err := (&DefKernelParam{key: "kern.ostype"}).Exists(); exists || err == nil || err.Error() != want {
+		t.Errorf("Exists() = %v, %v; want false and the same error", exists, err)
+	}
+
+	procSysPath = t.TempDir()
+	_, err = (&DefKernelParam{key: "net.ipv4.not_a_param"}).Value()
+	if !errors.Is(err, os.ErrNotExist) || errors.Is(err, ErrKernelParamUnsupported) {
+		t.Errorf("Value() for a missing key with /proc/sys present error = %v; want the open error", err)
 	}
 }

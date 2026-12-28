@@ -332,7 +332,7 @@ which green they are looking at.
 | `TestDefProcessPids` | `process_test.go` | `Pids()` returns all matching pids |
 | `TestPrivateProcessReadsOwnUser` | `process_private_read_test.go` | `user` of the test's own process, read by PID alone through the real seams, contains the current user (every OS) |
 | `TestProcessReadsAfterExitKeepTheirSemantics` | `process_private_read_test.go` | A matching process that exits after the snapshot: still `running`, skipped by `status`/`user`, which fail only when every match is gone (Linux) |
-| `TestGetPorts` | `port_test.go` | Port snapshot (gopsutil), per-protocol error isolation |
+| `TestGetPorts` | `port_test.go` | Port snapshot, per-protocol error isolation |
 | `TestDefPortListening` | `port_test.go` | `listening` lookup, found/not-found/error |
 | `TestDefPortIP` | `port_test.go` | `IP()` returns all bound IPs |
 | `TestDefPortPID` | `port_test.go` | `PID()` returns owning pids, omits unresolved (0) |

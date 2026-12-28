@@ -85,6 +85,16 @@ func isExpectedAbsence(err error) bool {
 		errors.Is(err, system.ErrUnknownPortNetwork)
 }
 
+// isPlatformUnsupported reports whether err says this platform cannot read the
+// resource type at all, for any name: port and service on macOS until Syver
+// reads the socket table and launchd. autoadd skips the type for the name and
+// says why, rather than stopping the whole run. When those readers land, their
+// sentinels leave this list.
+func isPlatformUnsupported(err error) bool {
+	return errors.Is(err, system.ErrPortUnsupported) ||
+		errors.Is(err, system.ErrServiceUnsupported)
+}
+
 // AppendSysResourceIfExists is AppendSysResource, but only stores the result
 // if the underlying system resource actually exists -- used by `syver
 // autoadd`. The bool return reports whether it existed (and was therefore
@@ -110,6 +120,21 @@ func (r ResourceMap[T, ST, PT]) AppendSysResourceIfExists(sr string, sys *system
 		var alias *system.BrewAliasError
 		var ambiguous *system.BrewAmbiguousError
 		if errors.As(err, &alias) || errors.As(err, &ambiguous) {
+			log.Printf("[WARN] autoadd: skipping %q: %v", sr, err)
+			return nil, sysRes, false, nil
+		}
+		// The constructor's first read can already say the name is not a
+		// resource of this type: on Windows, NewService asks Enabled() first,
+		// which returns ErrServiceNotFound for a name that is not a service.
+		// That is the same answer Exists() gives below, and is skipped as
+		// quietly; before, it stopped autoadd for every name that was not also
+		// a service.
+		if isExpectedAbsence(err) {
+			return nil, sysRes, false, nil
+		}
+		// A type this platform cannot read for any name: skip it for this
+		// name, and say why, as for an unreadable resource below.
+		if isPlatformUnsupported(err) {
 			log.Printf("[WARN] autoadd: skipping %q: %v", sr, err)
 			return nil, sysRes, false, nil
 		}

@@ -28,20 +28,36 @@ import (
 //
 // SECOND CORRECTION, same day, same mistake one level down. The line above
 // originally went on to claim `ErrServiceNotFound` IS reachable, because
-// `service:` has an AutoAddSpec and returns that sentinel. Wrong again, and
-// wrong the same way: it checked that the type is autoadd-capable and that the
-// sentinel exists, without checking WHICH METHOD returns it.
-// `AppendSysResourceIfExists` calls only `Exists()`, and
-// `ServiceWindows.Exists()` returns `(false, nil)` for a missing service
-// (system/service_windows.go). `ErrServiceNotFound` comes from `Enabled()` and
-// `Running()`, which this path never calls.
+// `service:` has an AutoAddSpec and returns that sentinel. It checked that the
+// type is autoadd-capable and that the sentinel exists, without checking WHICH
+// METHOD returns it, and concluded the opposite: that
+// `AppendSysResourceIfExists` calls only `Exists()`, so `ErrServiceNotFound`
+// (from `Enabled()` and `Running()`) could not reach it.
 //
-// So BOTH listed sentinels are currently unreachable from the only call site,
-// and this function is forward-looking insurance rather than live protection.
-// It is kept deliberately: FEAT-018 makes the mount branch live, and the safe
-// direction is to over-list, since an unlisted sentinel costs one noisy warning
-// while a wrongly-listed one silently hides a broken lookup. But do not read
-// the comment above as describing something that fires today.
+// THIRD CORRECTION (FEAT-039). That conclusion was wrong too, and the
+// difference was a released bug. `AppendSysResourceIfExists` calls the type's
+// `fromSystem` FIRST, and `fromSystem` runs the type's constructor:
+// `resource.NewService` calls `Enabled()` before anything else. So on Windows
+// `ServiceWindows.Enabled()`'s `ErrServiceNotFound` did reach it, through the
+// constructor-error branch, which aborted the run: `syver autoadd` stopped with
+// "service not found" for every name that was not also a service. What each
+// sentinel comes from, and which branch classifies it, now:
+//
+//   - `ErrServiceNotFound`: Windows `Enabled()`, through `fromSystem`. The
+//     constructor-error branch checks `isExpectedAbsence` and skips quietly.
+//   - `ErrUnknownPortNetwork`: `DefPort.Exists()` (`NewPort` discards the
+//     `Listening()` error, so `fromSystem` does not fail). The `Exists()`
+//     branch skips quietly.
+//   - `ErrMountpointNotFound`: still unreachable; `mount:` has no AutoAddSpec.
+//     Listed as insurance: an unlisted sentinel costs one noisy warning, a
+//     wrongly-listed one silently hides a broken lookup.
+//   - `ErrPortUnsupported` (macOS): `DefPort.Exists()`, through the `Exists()`
+//     branch. Not absence: it warns. `isPlatformUnsupported` lists it for the
+//     constructor-error branch too, which warns the same way.
+//   - `ErrServiceUnsupported` (macOS): `ServiceLaunchd.Enabled()`, through
+//     `fromSystem` (NewService asks Enabled() first). The constructor-error
+//     branch checks `isPlatformUnsupported` and warns. Without that, every
+//     macOS autoadd would stop at the service type.
 
 func TestIsExpectedAbsenceAcceptsFoundNothing(t *testing.T) {
 	for _, err := range []error{
@@ -66,6 +82,8 @@ func TestIsExpectedAbsenceRejectsRealFailures(t *testing.T) {
 		system.ErrMountUnsupported,
 		system.ErrKernelParamUnsupported,
 		system.ErrFileOwnershipUnsupported,
+		system.ErrPortUnsupported,
+		system.ErrServiceUnsupported,
 		errors.New("permission denied"),
 		errors.New("getMount operation timed out"),
 	} {
@@ -84,5 +102,36 @@ func TestUnsupportedSentinelsAreNotTreatedAsAbsence(t *testing.T) {
 	}
 	if isExpectedAbsence(system.ErrRegistryUnsupported) {
 		t.Fatal("ErrRegistryUnsupported was classified as absence; a non-Windows autoadd would hide the reason")
+	}
+}
+
+// A type the platform cannot read for any name is skipped with a warning by
+// autoadd, not taken as absence (which would hide it) and not a reason to stop
+// the run (which, for service on macOS, would stop every autoadd).
+func TestIsPlatformUnsupported(t *testing.T) {
+	for _, err := range []error{
+		system.ErrPortUnsupported,
+		fmt.Errorf("wrapped: %w", system.ErrPortUnsupported),
+		system.ErrServiceUnsupported,
+		fmt.Errorf("wrapped: %w", system.ErrServiceUnsupported),
+	} {
+		if !isPlatformUnsupported(err) {
+			t.Errorf("isPlatformUnsupported(%v) = false", err)
+		}
+		if isExpectedAbsence(err) {
+			t.Errorf("isExpectedAbsence(%v) = true; a type the platform cannot read must be reported", err)
+		}
+	}
+	for _, err := range []error{
+		system.ErrServiceNotFound,
+		system.ErrUnknownPortNetwork,
+		system.ErrKernelParamUnsupported,
+		system.ErrMountUnsupported,
+		errors.New("not implemented yet"),
+		errors.New("permission denied"),
+	} {
+		if isPlatformUnsupported(err) {
+			t.Errorf("isPlatformUnsupported(%v) = true", err)
+		}
 	}
 }

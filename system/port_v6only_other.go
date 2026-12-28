@@ -3,7 +3,8 @@
 package system
 
 // wildcardV6Only has no reader outside Linux: every socket on [::] is
-// v6onlyUnknown, so no dual-stack listener is counted for tcp:/udp:.
+// v6onlyUnknown, so addDualStack adds none. On Windows GetPorts does not call
+// it: the IPv4 table already holds them (port_conns_windows.go).
 func wildcardV6Only(_ uint8) (map[uint32]v6onlyState, error) {
 	return nil, nil
 }

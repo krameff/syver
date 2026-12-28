@@ -1,10 +1,20 @@
-# expect-count: 2
-# expect-skipped: 2
+# expect-exit: 1
+# expect-count: 5
+# expect-skipped: 0
+# expect-failed: 5
+# expect-output: service: not supported on macOS yet; Syver does not read launchd
+# expect-output: service runlevels is not supported on this platform
 ---
+# service: is not supported on macOS yet. Every check fails with an error
+# saying so, and runlevels with its own error (launchd has no runlevels).
+# expect-failed and expect-output make this fixture fail with a release that
+# read every service as disabled and stopped, where the no.such.label checks
+# passed.
 service:
-  launchd:
+  com.apple.syslogd:
     enabled: true
     running: true
-
-    # TODO: needs implementation
-    skip: true
+    runlevels: ["2"]
+  no.such.label:
+    enabled: false
+    running: false

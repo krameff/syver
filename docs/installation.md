@@ -1,6 +1,7 @@
 # Installation
 
-For macOS and Windows platform notes, see [platforms](platforms.md).
+For macOS and Windows platform notes, see [platforms](platforms.md),
+[macOS](macos.md) and [Windows](windows.md).
 
 ## Build from source
 

@@ -1,5 +1,97 @@
 # Changelog
 
+## 0.25.0 based on krameff/goss v0.6.0 - macOS checks no longer pass unchecked, `port:` works on Windows
+
+- macOS checks no longer pass when Syver cannot read the answer
+  - `service:` on macOS now fails with an error saying it is not supported
+    yet. Earlier releases read every service as disabled and stopped, so
+    `running: false` passed for a running service and `enabled: false` for a
+    name that does not exist. `syver add service` now fails instead of writing
+    those values
+  - `mount:` `opts` and `vfs-opts` on macOS now fail with an error. Earlier
+    releases read them as empty, so a check that `/` is not read-only passed.
+    `exists`, `source`, `filesystem` and `usage` are unchanged
+  - `user:` `shell` works on macOS; it failed for every account. `groups`
+    lists every group the account is in, as `id -Gn` does, including
+    memberships held in Directory Services such as `admin` and groups macOS
+    adds such as `everyone`. Earlier releases listed only the groups
+    `/etc/group` names, so a `consist-of` list, or a negative check such as
+    `not: {contain-element: admin}`, can now fail. A plain list, such as the
+    ones `syver add user` wrote before this release, means "at least these"
+    and still passes. A list `syver add user` writes now names every group,
+    including ones specific to that Mac such as
+    `com.apple.sharepoint.group.1`, so trim it to the groups you care about
+    before using it on other Macs
+  - `process:` on macOS finds processes with long names that belong to
+    another user when Syver is not run as root. Earlier releases did not see
+    them, so `running: false` passed for them
+  - `kernel-param:` and `port:` still fail on macOS, now with a message that
+    says so instead of a `/proc` path or four "not implemented yet" lines.
+    See macOS in the documentation
+  - On every platform, `syver add port` fails when Syver cannot read the
+    host's listening sockets, instead of writing `listening: false`; on macOS
+    that is every time. `syver autoadd <process>` now adds the
+    process and warns when the sockets cannot be read, instead of stopping
+    and writing nothing
+  - `syver autoadd` no longer stops at a type the platform cannot read: on
+    macOS it warns that ports and services are not supported yet and adds the
+    rest
+  - On Linux, `user:` `shell` works on a host whose `/etc/passwd` has comment
+    or blank lines; it failed for every account listed after such a line. On
+    Windows, `kernel-param:` `value` now fails with "kernel-param is not
+    supported on this platform" instead of a path
+- `mount:` can check that a path is not a mount point
+  - `exists: false` on a path that is not a mount point now passes, on Linux
+    and macOS, and on Windows for a drive letter that is not in use (Windows
+    `mount:` checks drive letters only; a folder path is still an error).
+    Earlier
+    releases failed it with "mountpoint not found", so no spec could assert
+    that a path is not mounted. `exists: true` on such a path now fails as an
+    ordinary check, and the other attributes are skipped, as they are for a
+    missing file. A mount that cannot be read still fails with an error
+- Windows: `port:` works, and `autoadd` and account names of the other kind no
+  longer fail
+  - `port:` `listening`, `ip` and `pid` agree with `netstat -ano`, for an
+    administrator or a standard user. Earlier releases failed every `port:`
+    check with `not implemented yet`, `syver add port` wrote `listening:
+    false` for every port, and `syver autoadd <process>` stopped and wrote
+    nothing
+  - A program listening on all addresses in both families counts for both
+    `tcp:N` (`0.0.0.0`) and `tcp6:N` (`::`), as on Linux. Where a `tcp6:N` or
+    `udp6:N` answer would depend on whether an IPv4 socket is really IPv6 on
+    an IPv4-mapped address, which Windows does not say, the check fails with
+    `unable to confirm`
+  - A socket table Windows does not return fails every `port:` check with an
+    error naming it
+  - `syver autoadd` stopped for the name of every running process, such as
+    `svchost.exe`, because it could not read the socket table, and for most
+    other names that were not a Windows service with "service not found";
+    either way it wrote nothing. A process name is now added with its
+    listening ports, a group or account name is added as the kind of account
+    it is, and a name that matches nothing reports that. A file path still
+    fails; see Windows in the documentation
+  - `user:` and `group:` read a name that belongs to the other kind of
+    account as absent, so `user: Administrators: {exists: false}` and
+    `group: Administrator: {exists: false}` pass. Earlier releases failed
+    them with "should be user account type" or "should be group account
+    type", and `syver add user` with a group name, or `syver add group` with
+    an account name, failed instead of writing `exists: false`
+- dependencies
+  - `urfave/cli/v3` to 3.16.2 (was 3.15.2), the command-line parser. The
+    script from `syver completion pwsh` completes the word at the cursor and
+    offers only the completions that start with it. The earlier script ran
+    the line typed so far through `Invoke-Expression` when Tab was pressed,
+    so a `$(...)` on it ran. Help, flags and exit codes are unchanged
+  - `tidwall/gjson` to 1.22.1 (was 1.21.3), which reads `gjson:` paths. A
+    `%` or `!%` pattern in a path does less work before giving up on a
+    pattern too complex to finish, and reads it as not matching
+  - `onsi/gomega` to 1.47.3 (was 1.46.0), behind the matchers. Check results
+    and output are unchanged
+- The release build uses GoReleaser 2.20.5 (was 2.20.3), which keeps more
+  kinds of secret out of its build logs. The released files are unchanged
+- The FIPS 140-3 builds are unchanged: they are still built with the Go
+  Cryptographic Module v1.26.0 (CMVP certificate #5581)
+
 ## 0.24.0 based on krameff/goss v0.6.0 - signing, FIPS builds, host identity and package versions
 
 - `pkg-baseline` orders package versions correctly on every rpm

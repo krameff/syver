@@ -1,11 +1,11 @@
-# expect-count: 2
-# expect-skipped: 2
+# expect-exit: 1
+# expect-count: 1
+# expect-skipped: 0
+# expect-failed: 1
+# expect-output: port: not supported on macOS yet; Syver does not read the socket table
 ---
+# port: is not supported on macOS yet: the check fails with an error saying
+# so, rather than reading the port as not listening.
 port:
-  tcp:135:
-    listening: true
-    ip:
-    - 0.0.0.0
-
-    # TODO: needs implementation
-    skip: true
+  tcp:1:
+    listening: false

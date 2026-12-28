@@ -66,6 +66,8 @@ artifacts and signatures always correspond to the tag as it now stands.
 
 ## Contents
 
+* [v0.25.0 - macOS checks no longer pass unchecked, port works on Windows](#v0250---macos-checks-no-longer-pass-unchecked-port-works-on-windows)
+* [v0.24.0 - Signing, FIPS builds, host identity and package versions](#v0240---signing-fips-builds-host-identity-and-package-versions)
 * [v0.23.0 - Correctness fixes, clean output streams and safe add output](#v0230---correctness-fixes-clean-output-streams-and-safe-add-output)
 * [v0.22.0 - FIPS 140-3 mode reporting, IPv4 listeners and regex warnings](#v0220---fips-140-3-mode-reporting-ipv4-listeners-and-regex-warnings)
 * [v0.21.0 - Serve over HTTPS, discovery under render and serve](#v0210---serve-over-https-discovery-under-render-and-serve)
@@ -94,6 +96,105 @@ artifacts and signatures always correspond to the tag as it now stands.
 * [v0.7.0 - Rename to Syver](#v070---rename-to-syver)
 * [v0.6.0 - Upstream baseline (krameff/goss)](#v060---upstream-baseline-krameffgoss)
 * [Lineage](#lineage)
+
+---
+
+## v0.25.0 - macOS checks no longer pass unchecked, port works on Windows
+
+| Field | Value |
+| --- | --- |
+| Released | pending |
+| Tag | pending |
+| Commit | pending |
+| Base | krameff/goss v0.6.0 |
+| Integration branch | `devel`, in this merge order: `feature/macos-parity-wave1` (PR #212), `fix/windows-account-kind` (PR #213), a Dependabot update of the CodeQL action (PR #211), then `chore/goreleaser-2.20.5` (PR #214) |
+| Scope | 18 commits (excluding merges), 129 files, +5448 / -495, measured at `devel` `1492f66` against `v0.24.0` |
+| Changelog | [0.25.0](CHANGELOG.md#0250-based-on-krameffgoss-v060---macos-checks-no-longer-pass-unchecked-port-works-on-windows) |
+
+A minor release of fixes, with no new spec syntax. On macOS, `service:` and
+`mount:` `opts` and `vfs-opts`, which Syver cannot read there yet, now fail
+with an error saying so instead of passing, and `kernel-param:` and `port:`
+say plainly that they are not supported. `user:` `shell` and `groups`, and
+long-named processes of other users, now read correctly there. On Windows, `port:` works for the first time, read from
+the same tables as `netstat`; where a `tcp6:` or `udp6:` answer depends on a
+fact Windows does not report, the check fails with "unable to confirm". A
+name of the other account kind reads as absent under `user:` and `group:`,
+and `syver autoadd` no longer stops at a process or account name. On every
+platform, `mount:` `exists: false` passes on a path that is not a mount point.
+The set of published binaries is unchanged.
+
+**Suites run on 2026-12-22**, on go-builder, on `devel` at `bd187f9` with no
+local changes (the same code as `devel` at `1492f66`, which differs only in
+workflow files, `actions.lock` and one changelog line), under go1.27.5: every stage of the host gate, including the
+Windows unit tests on a Windows Server 2025 guest. 3336 tests passed, none
+failed; 3341 passed under `GODEBUG=fips140=only` and 3337 in the FIPS module
+build. Against goldens captured from the v0.24.0 tag, 29 files differ, each a
+render of an integration fixture this release changed. One integration
+target, arch, failed because its test container's services did not start in
+time; it passed when re-run on the same tree, as did the Linux serve tests
+that its failure had skipped. The vulnerability scan, govulncheck for linux,
+windows and darwin plus trivy in strict mode, found nothing on `bd187f9`.
+Every check on PR #213, whose merge is `bd187f9`, was green, including the
+per-distro integration tests, `macos-latest` and `windows-latest`. Windows
+`port:` was also checked by hand against `netstat` on Windows 11 and Windows
+Server 2025, as an administrator and as a standard user, and the mount fix on
+Linux, Windows and both Apple silicon and Intel Macs. The CodeQL action update
+(PR #211) changes only a CI workflow and has no changelog line; nothing
+released depends on it.
+
+---
+
+## v0.24.0 - Signing, FIPS builds, host identity and package versions
+
+| Field | Value |
+| --- | --- |
+| Released | 2026-12-18 |
+| Tag | `v0.24.0`, annotated and signed with the MAINTAINER key `5154CE6E...D4E84F77`. Artifacts are signed with the PROJECT keys `AC1C7F6F...3E62F866` (`.rsa.sig`) and ML-DSA-87 (`.mldsa.sig`, [`krameff-syver-key-mldsa.pem`](krameff-syver-key-mldsa.pem)) |
+| Commit | `f9f39e1`, the `devel` -> `main` merge commit from PR #210 |
+| Base | krameff/goss v0.6.0 |
+| Integration branch | `devel`, in this merge order: `docs/0.23.0-shipped` (PR #197), `fix/rpm-vercmp-evr` (PR #198), `feature/fips-build` (PR #199), `feature/package-version-constraint` (PR #200), `feature/package-brew` (PR #201), `fix/install-signal-test` (PR #202), a Dependabot update (PR #191), `feature/host-identity-output` (PR #203), `fix/documentation-empty-group` (PR #204), `feature/pqc-release-signing` (PR #205), `docs/changelog-image-busybox` (PR #206), `docs/fips-mldsa-a9` (PR #207), `chore/deps-2026-12-17` (PR #208), then `fix/host-id-fallback` (PR #209) |
+| Scope | 26 commits (excluding merges), 199 files, +20884 / -502, measured at `devel` `d924d05` against `v0.23.0` |
+| Changelog | [0.24.0](CHANGELOG.md#0240-based-on-krameffgoss-v060---signing-fips-builds-host-identity-and-package-versions) |
+
+A minor release. New spec syntax: `version-constraint:` under `package:`
+`versions:`, ordered by the host's package manager, and the `{{ hostname }}`
+template function. `pkg-baseline` orders package versions correctly on every
+rpm. FIPS 140-3 builds are published for linux/amd64, linux/arm64 and
+windows/amd64, built with the Go Cryptographic Module v1.26.0. `package:`
+works on macOS through Homebrew. The json, structured and junit outputs say
+which host and run they came from. Release signing adds an ML-DSA-87
+signature (`.mldsa.sig`) beside the RSA one and drops the Ed25519 `.sig`, so
+this is the first release without it. Built with Go 1.27.5.
+
+**Suites run on 2026-12-18**, on go-builder, on `devel` at `d924d05` with no
+local changes, whose tree is identical to the tag commit `f9f39e1`, under
+go1.27.5: every stage of the host gate, including the Windows unit tests on a
+Windows Server 2025 guest. 3242 tests passed, none failed; 3247 passed under
+`GODEBUG=fips140=only` and 3243 in the FIPS module build. Against goldens
+captured from the v0.23.0 tree, 52 files differ, each from an intended change
+(14 from the host and run block, 38 from package versions). The Windows unit
+tests hit one known timing flake, which passed on a re-run of the same tree.
+The vulnerability scan, govulncheck for linux, windows and darwin plus trivy
+in strict mode, found nothing on `d924d05`. Every check on PR #210 was green.
+
+**Audit content compared against v0.23.0** on 2026-12-18, with the tag
+commit, over every Linux ansible-lockdown `-Audit` repository, run as root: in
+the 19 audits that load, every check gave the same result once
+RHEL9-STIG-Audit's three whole-host `command:` checks were re-run (they
+reflect host state). RHEL8-STIG-Audit still fails on its own content, the same
+way under 0.23.0. Windows11-CIS-Audit, at `27e1742`, on a Windows 11 host:
+1391 checks, every one the same as under 0.23.0.
+
+**Verified after the push** (recorded 2026-12-22, against the published
+release). The tag is an annotated tag object on `f9f39e1` with a good
+signature from the maintainer key; it was created through the `v*` ruleset
+with the maintainer's bypass, and the release is immutable, with 59 assets.
+The goldens were captured from the tag tree as the new baseline (362 files).
+With the RSA key imported alone into an empty keyring, the checksum file and
+all ten SBOMs verify through `.rsa.sig`, and each also verifies through
+`.mldsa.sig` with the ML-DSA key under OpenSSL 3.5. Both key files in the
+release assets are byte-identical to the ones in the tag, and neither the
+Ed25519 key nor a bare `.sig` is attached.
 
 ---
 
