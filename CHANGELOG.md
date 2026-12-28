@@ -76,6 +76,17 @@
     them with "should be user account type" or "should be group account
     type", and `syver add user` with a group name, or `syver add group` with
     an account name, failed instead of writing `exists: false`
+- dependencies
+  - `urfave/cli/v3` to 3.16.2 (was 3.15.2), the command-line parser. The
+    script from `syver completion pwsh` completes the word at the cursor and
+    offers only the completions that start with it. The earlier script ran
+    the line typed so far through `Invoke-Expression` when Tab was pressed,
+    so a `$(...)` on it ran. Help, flags and exit codes are unchanged
+  - `tidwall/gjson` to 1.22.1 (was 1.21.3), which reads `gjson:` paths. A
+    `%` or `!%` pattern in a path does less work before giving up on a
+    pattern too complex to finish, and reads it as not matching
+  - `onsi/gomega` to 1.47.3 (was 1.46.0), behind the matchers. Check results
+    and output are unchanged
 - The release build uses GoReleaser 2.20.5 (was 2.20.3), which keeps more
   kinds of secret out of its build logs. The released files are unchanged
 - The FIPS 140-3 builds are unchanged: they are still built with the Go
