@@ -18,7 +18,7 @@ require (
 	github.com/prometheus/common v0.74.0
 	github.com/samber/lo v1.53.0
 	github.com/sergi/go-diff v1.4.5
-	github.com/shirou/gopsutil/v4 v4.26.11
+	github.com/shirou/gopsutil/v4 v4.26.12
 	github.com/stretchr/testify v1.12.1
 	github.com/tidwall/gjson v1.22.1
 	github.com/urfave/cli/v3 v3.16.2
